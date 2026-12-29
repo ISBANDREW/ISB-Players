@@ -15,6 +15,32 @@ function screen(label,title,html,progress=0){
  panel.innerHTML='<div class="meta"><span>'+esc(label)+'</span><span>ISB / '+esc(s.ref)+'</span></div><progress max="100" value="'+progress+'"></progress><h2 tabindex="-1">'+esc(title)+'</h2>'+html
 }
 function subjects(){return s.prompts.filter((_,i)=>i%5===0)}
+// Store display order once. The server still grades the original question and answer IDs.
+function shuffled(size){
+ const ids=Array.from({length:size},(_,i)=>i)
+ for(let i=size-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1))
+  ;[ids[i],ids[j]]=[ids[j],ids[i]]
+ }
+ return ids
+}
+function prepareOrder(){
+ if(s.order||s.responses.length)return
+ const list=questions()
+ s.order=shuffled(list.length).map(id=>({id,choices:shuffled(list[id].options.length)}))
+}
+function displayed(list,index){
+ const slot=s.order?.[index]
+ if(!slot)return list[index]
+ const item=list[slot.id]
+ return {...item,options:slot.choices.map(j=>item.options[j])}
+}
+function gradedResponses(){
+ if(!s.order)return s.responses
+ const result=[]
+ s.order.forEach(({id,choices},i)=>{result[id]=choices[s.responses[i]]})
+ return result
+}
 function questions(){
  if(!s.prompts)return []
  const get=i=>({...s.prompts[i],options:s.rows[i]})
@@ -99,20 +125,20 @@ function render(){
  return
  }
  if(loyal&&s.stage==='written'){
- const i=s.index
- screen('Written '+(i+1)+' / 6','Field scenario','<form id="written"><label class="query">'+esc(s.declaration.written[i])+'<textarea name="reply" maxlength="2000" required rows="6">'+esc(s.written[i])+'</textarea></label><div class="actions">'+btn('previous','Back')+'<button class="primary">Continue</button></div></form>',15+i*7)
+ const i=s.index,field=s.writtenOrder?.[i]??i
+ screen('Written '+(i+1)+' / 6','Field scenario','<form id="written"><label class="query">'+esc(s.declaration.written[field])+'<textarea name="reply" maxlength="2000" required rows="6">'+esc(s.written[field]??'')+'</textarea></label><div class="actions">'+btn('previous','Back')+'<button class="primary">Continue</button></div></form>',15+i*7)
  const f=panel.querySelector('#written')
- f.oninput=()=>{s.written[i]=f.elements.reply.value;save()}
+ f.oninput=()=>{s.written[field]=f.elements.reply.value;save()}
  f.onsubmit=e=>{e.preventDefault();const el=f.elements.reply
  if(!el.value.trim()){el.value='';el.reportValidity();return}
- s.written[i]=el.value.trim()
+ s.written[field]=el.value.trim()
  if(i===5)return ask()
  s.index++;move('written')}
  return
  }
  if(s.stage==='topics')return screen(s.branch+' / Referral','Select subjects','<p>Choose the subjects marked on your referral. Leave them clear for the full course.</p><div class="options">'+subjects().map((x,j)=>row('topic',x.title,j,s.topics.includes(j)?'✓':'+',s.topics.includes(j))).join('')+'</div><p>'+(s.topics.length===1?'Focused session · 5 scenarios':s.topics.length>1&&s.topics.length<5?'Two per subject · '+questions().length+' scenarios':'Full course · 5 scenarios')+'</p><div class="actions">'+btn('back','Back')+btn('start','Begin instruction','','primary')+'</div>',10)
  if(s.stage==='question'){
- const list=questions(),index=s.responses.length,{title,q,options}=list[index]
+ const list=questions(),index=s.responses.length,{title,q,options}=displayed(list,index)
  screen('Scenario '+(index+1)+' / '+list.length,title,'<p class="query">'+esc(q)+'</p><div class="options">'+options.map((o,j)=>row('answer',o,j,'ABCDEFGH'[j])).join('')+'</div><div class="actions">'+btn('confirm',index===list.length-1?'Review submission':'Confirm response','','primary')+'</div>',loyal?57+index*7:20+70*index/list.length)
  const b=panel.querySelector('[data-act="confirm"]'),label=b.textContent
  function update(){const wait=Math.ceil((s.until-Date.now())/1000);b.disabled=wait>0||s.selected==null;b.textContent=wait>0?label+' ('+wait+'s)':label;if(wait<=0)clearInterval(timer)}
@@ -125,15 +151,15 @@ function finish(){
  main.className='transmitting'
  const done=s.stage==='done'
  panel.innerHTML=`<div class="transmission"><div class="meta"><span>${loyal?'Imperial Loyalty Check':'ISB Re-education'}</span><span>${s.ref?'Ref '+esc(s.ref):'Local session'}</span></div>${done?
- '<div class="receipt" role="status"><div class="seal"><img src="./favicon.svg" alt=""></div><div class="filed">Session complete</div><h2 tabindex="-1">Glory to the Empire.</h2><p>Thank you for completing '+(loyal?'the loyalty check':'re-education')+'. Report to '+esc(s.officer)+' for further instructions.</p><div class="actions"><button class="primary" data-act="new">New session</button></div></div>':
+ '<div class="receipt" role="status"><div class="seal"><img src="./favicon.svg" alt=""></div><div class="filed">Session complete</div><h2 tabindex="-1">Glory to the Empire.</h2><p>Thank you for completing '+(loyal?'the loyalty check':'re-education')+'. We’ll get back to you.</p><div class="actions"><button class="primary" data-act="new">New session</button></div></div>':
  '<div class="sending"><div class="readout"><h2 tabindex="-1">Uploading data</h2><div class="amount"><b>0</b><span>%</span></div></div><div class="uplink"><div></div></div><p role="status">Compiling responses…</p></div>'}</div>`
  if(done)return
  let filed=false
- track('Uploading',95).catch(()=>{});timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/submit',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({...s,prompts:undefined,declaration:undefined,rows:undefined})}).then(async r=>{
+ track('Uploading',95).catch(()=>{});timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/submit',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({...s,responses:gradedResponses(),order:undefined,writtenOrder:undefined,prompts:undefined,declaration:undefined,rows:undefined})}).then(async r=>{
  if(!r.ok)throw Error()
  const data=await r.json()
  if(!data.ref)throw Error()
- s.ref=data.ref;s.written=[];s.unit='';s.rows=null;s.prompts=null;s.declaration=null;s.responses=[];s.name='';s.topics=[];s.stage='done';save();filed=true
+ s.ref=data.ref;delete s.order;delete s.writtenOrder;s.written=[];s.unit='';s.rows=null;s.prompts=null;s.declaration=null;s.responses=[];s.name='';s.topics=[];s.stage='done';save();filed=true
  }).catch(()=>{cancelAnimationFrame(timer);move('review');panel.querySelector('h2').textContent='Upload failed. Try again.'})
  const start=performance.now(),reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches
  const duration=reduced?500:8500
@@ -149,10 +175,10 @@ function finish(){
  }
  timer=requestAnimationFrame(tick)
 }
-function ask(){s.until=Date.now()+3000;s.selected=null;move('question')}
+function ask(){prepareOrder();s.until=Date.now()+3000;s.selected=null;move('question')}
 function act(action,v){
  switch(action){
- case 'swear':s.oath=v;s.index=0;return move('written')
+ case 'swear':if(!s.written.length)s.writtenOrder??=shuffled(6);s.oath=v;s.index=0;return move('written')
  case 'previous':if(!s.index)return move('oath');s.index--;return move('written')
  case 'back':return move('intake')
  case 'topic':s.topics=s.topics.includes(v)?s.topics.filter(j=>j!==v):[...s.topics,v].sort();save();render();panel.querySelector('[data-v="'+v+'"]').focus({preventScroll:true});return
@@ -191,4 +217,5 @@ if(s.stage==='question')s.selected=null
 render()
 
 setInterval(()=>{if(['topics','question','review','oath','written'].includes(s.stage))reportProgress()?.catch(()=>{})},15000)
+
 
