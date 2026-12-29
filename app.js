@@ -42,8 +42,10 @@ function reportProgress(){
 }
 async function officers(form){
  const select=form.elements.officer
+ select.disabled=true
  const button=form.querySelector('.primary')
- const previous=select.value||s.officer
+ const requested=new URLSearchParams(location.search).get('officer')
+ const previous=select.value||s.officer||requested
  button.disabled=true
  form.querySelector('#refresh').disabled=true
  try{
@@ -52,9 +54,14 @@ async function officers(form){
  const names=await r.json()
  select.replaceChildren(new Option(names.length?'Choose an officer':'No officer signed in',''))
  for(const name of names)select.add(new Option(name,name,false,name===previous))
- if(names.length===1)select.value=names[0]
- button.disabled=!names.length
- form.querySelector('.note').textContent=names.length?'Only signed-in officers appear here.':'Ask your officer to sign in, then select Refresh officers.'
+ if(!select.value&&names.length===1&&!previous)select.value=names[0]
+ const update=()=>{
+ button.disabled=!select.value
+ form.querySelector('.note').textContent=select.value?'Supervising officer: '+select.value+'.':!names.length?'Ask your officer to sign in, then select Refresh officers.':previous&&!names.includes(previous)?'Your officer is offline. Refresh or select another officer.':'Select your supervising officer.'
+ }
+ select.disabled=false
+ select.onchange=update
+ update()
  }catch{form.querySelector('.note').textContent='Officer list unavailable. Refresh to retry.'}
  finally{form.querySelector('#refresh').disabled=false}
 }
@@ -67,6 +74,7 @@ function render(){
  const form=panel.querySelector('form')
  officers(form);form.querySelector("#refresh").onclick=()=>officers(form)
  form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('.primary');if(button.disabled)return;for(const k of (loyal?['name','unit','officer','branch']:['name','officer','branch'])){const el=form.elements[k];if(!el.value.trim()){el.value='';el.reportValidity();return}s[k]=el.value.trim()}
+ form.elements.officer.disabled=true
  button.disabled=true
  form.querySelector('#refresh').disabled=true
  try{
@@ -80,6 +88,7 @@ function render(){
  if(form.isConnected)move(loyal?'oath':'topics',false)
  }catch(err){
    button.disabled=false
+   form.elements.officer.disabled=false
    form.querySelector('#refresh').disabled=false
    form.querySelector('.note').textContent='Could not start the session. Refresh officers and try again.'
  }}
@@ -182,3 +191,4 @@ if(s.stage==='question')s.selected=null
 render()
 
 setInterval(()=>{if(['topics','question','review','oath','written'].includes(s.stage))reportProgress()?.catch(()=>{})},15000)
+
