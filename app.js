@@ -14,7 +14,7 @@ const row=(act,text,v,tag,selected=false)=>btn(act,'<span>'+tag+'</span>'+esc(te
 function screen(label,title,html,progress=0){
  panel.innerHTML='<div class="meta"><span>'+esc(label)+'</span><span>ISB / '+esc(s.ref)+'</span></div><progress max="100" value="'+progress+'"></progress><h2 tabindex="-1">'+esc(title)+'</h2>'+html
 }
-function subjects(){return s.prompts.filter((_,i)=>i%5===0)}
+function subjects(){return s.prompts.length===5?s.prompts:s.prompts.filter((_,i)=>i%5===0)}
 // Store display order once. The server still grades the original question and answer IDs.
 function shuffled(size){
  const ids=Array.from({length:size},(_,i)=>i)
@@ -42,6 +42,7 @@ function gradedResponses(){
  return result
 }
 function questions(){
+ if(s.draw)return s.prompts.map((x,i)=>({...x,options:s.rows[i]}))
  if(!s.prompts)return []
  const get=i=>({...s.prompts[i],options:s.rows[i]})
  if(loyal)return s.prompts.map((_,i)=>get(i))
@@ -59,64 +60,75 @@ async function track(step,pct){
 }
 function reportProgress(){
  if(!['topics','written','oath','question','review'].includes(s.stage))return
- const i=s.responses.length,n=questions().length
+ const i=s.responses.length,n=s.stage==="question"?questions().length:0
  if(s.stage==='oath')return track('Oath',10)
  if(s.stage==='written')return track('Written '+(s.index+1)+' of 6',15+s.index*7)
  if(s.stage==='topics')return track('Subjects',10)
  if(s.stage==='question')return track('Question '+(i+1)+' of '+n,loyal?57+i*7:20+Math.floor(i*70/n))
  if(s.stage==='review')return track('Final review',90)
 }
-async function officers(form){
- const select=form.elements.officer
- select.disabled=true
- const button=form.querySelector('.primary')
- const requested=new URLSearchParams(location.search).get('officer')
- const previous=select.value||s.officer||requested
- button.disabled=true
- form.querySelector('#refresh').disabled=true
+const officerLabel=name=>name.replace(/^[a-z]/,c=>c.toUpperCase())
+async function officers(form,auto=false){
+ const select=form.elements.officer,button=form.querySelector('.primary'),refresh=form.querySelector('#refresh')
+ if(refresh.disabled||form.dataset.sending)return
+ refresh.disabled=true
+ if(!auto){select.replaceChildren(new Option('Choose an officer',''));button.disabled=true}
+ select.onchange=()=>{button.disabled=!select.value}
  try{
  const r=await timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/roster',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:'{}'})
  if(!r.ok)throw Error()
  const names=await r.json()
- select.replaceChildren(new Option(names.length?'Choose an officer':'No officer signed in',''))
- for(const name of names)select.add(new Option(name,name,false,name===previous))
- if(!select.value&&names.length===1&&!previous)select.value=names[0]
- const update=()=>{
- button.disabled=!select.value
- form.querySelector('.note').textContent=select.value?'Supervising officer: '+select.value+'.':!names.length?'Ask your officer to sign in, then select Refresh officers.':previous&&!names.includes(previous)?'Your officer is offline. Refresh or select another officer.':'Select your supervising officer.'
+ if(!form.isConnected||form.dataset.sending)return
+ const current=Array.from(select.options).slice(1).map(o=>o.value)
+ if(!auto||JSON.stringify(current)!==JSON.stringify(names)){
+  const selected=select.value
+  select.replaceChildren(new Option('Choose an officer',''),...names.map(name=>new Option(officerLabel(name),name)))
+  select.value=names.includes(selected)?selected:''
  }
  select.disabled=false
- select.onchange=update
- update()
- }catch{form.querySelector('.note').textContent='Officer list unavailable. Refresh to retry.'}
- finally{form.querySelector('#refresh').disabled=false}
+ button.disabled=!select.value
+ form.querySelector('.note').textContent=''
+ }catch{
+ if(form.dataset.sending)return
+ select.replaceChildren(new Option('Choose an officer',''))
+ button.disabled=true
+ form.querySelector('.note').textContent='Officer list unavailable. Refresh to retry.'
+ }finally{if(!form.dataset.sending)refresh.disabled=false}
 }
+function syncOfficers(){
+ const form=panel.querySelector('#person')
+ if(form&&!document.hidden)officers(form,true)
+}
+setInterval(syncOfficers,10000)
+document.addEventListener('visibilitychange',syncOfficers)
 function render(){
  clearInterval(timer)
  main.className=''
  clearButton.hidden=s.stage==='closing'
  if(s.stage==='intake'){
- screen('Service identification','Personnel record',`<form id="person"><label>In-game name<input required name="name" maxlength="90" autocomplete="off" value="${esc(s.name)}"></label>${loyal?'<label>Rank and regiment or unit<input required name="unit" maxlength="90" value="'+esc(s.unit)+'"></label>':''}<label>Supervising ISB officer<select name="officer" required><option value="">Loading…</option></select></label><small class="note"></small><button type="button" id="refresh">Refresh officers</button><fieldset><legend>Branch of service</legend><div class="branches">${branches.map(b=>'<label class="choice"><input type="radio" required name="branch" value="'+b+'" '+(s.branch===b?'checked':'')+'>'+b+'</label>').join('')}</div></fieldset><div class="actions"><button class="primary">Continue</button></div></form>`)
+ screen('Service identification','Personnel record',`<form id="person"><label>In-game name<input required name="name" maxlength="90" autocomplete="off" value="${esc(s.name)}"></label>${loyal?'<label>Rank and regiment or unit<input required name="unit" maxlength="90" value="'+esc(s.unit)+'"></label>':''}<label>Supervising ISB officer<select name="officer" autocomplete="off" required><option value="">Choose an officer</option></select></label><small class="note"></small><button type="button" id="refresh">Refresh officers</button><fieldset><legend>Branch of service</legend><div class="branches">${branches.map(b=>'<label class="choice"><input type="radio" required name="branch" value="'+b+'" '+(s.branch===b?'checked':'')+'>'+b+'</label>').join('')}</div></fieldset><div class="actions"><button class="primary">Continue</button></div></form>`)
  const form=panel.querySelector('form')
  officers(form);form.querySelector("#refresh").onclick=()=>officers(form)
  form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('.primary');if(button.disabled)return;for(const k of (loyal?['name','unit','officer','branch']:['name','officer','branch'])){const el=form.elements[k];if(!el.value.trim()){el.value='';el.reportValidity();return}s[k]=el.value.trim()}
+ form.dataset.sending='1'
  form.elements.officer.disabled=true
  button.disabled=true
  form.querySelector('#refresh').disabled=true
  try{
  {
- const r=await timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/options',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({course})})
+ const r=await timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/options',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify(loyal?{course,draw:true,id:s.id,topics:[0,1,2,3,4]}:{course,subjects:true})})
  if(!r.ok)throw Error('Try again.')
- const data=await r.json();if(!form.isConnected)return;s.rows=data.rows;s.rev=data.rev;s.prompts=data.prompts;s.declaration=data.declaration;if(loyal)s.topics=[0,1,2,3,4]
+ const data=await r.json();if(!form.isConnected)return;s.draw=data.draw;s.prompts=data.prompts;s.rows=data.rows;s.rev=data.rev;s.declaration=data.declaration;if(loyal)s.topics=[0,1,2,3,4]
  }
  if(!form.isConnected)return
  await track(loyal?'Oath':'Subjects',10)
  if(form.isConnected)move(loyal?'oath':'topics',false)
  }catch(err){
-   button.disabled=false
+   delete form.dataset.sending
+   button.disabled=true
    form.elements.officer.disabled=false
    form.querySelector('#refresh').disabled=false
-   form.querySelector('.note').textContent='Could not start the session. Refresh officers and try again.'
+   await officers(form)
  }}
  return
  }
@@ -136,7 +148,7 @@ function render(){
  s.index++;move('written')}
  return
  }
- if(s.stage==='topics')return screen(s.branch+' / Referral','Select subjects','<p>Choose the subjects marked on your referral. Leave them clear for the full course.</p><div class="options">'+subjects().map((x,j)=>row('topic',x.title,j,s.topics.includes(j)?'✓':'+',s.topics.includes(j))).join('')+'</div><p>'+(s.topics.length===1?'Focused session · 5 scenarios':s.topics.length>1&&s.topics.length<5?'Two per subject · '+questions().length+' scenarios':'Full course · 5 scenarios')+'</p><div class="actions">'+btn('back','Back')+btn('start','Begin instruction','','primary')+'</div>',10)
+ if(s.stage==='topics')return screen(s.branch+' / Referral','Select subjects','<p>Choose the subjects marked on your referral. Leave them clear for the full course.</p><div class="options">'+subjects().map((x,j)=>row('topic',x.title,j,s.topics.includes(j)?'✓':'+',s.topics.includes(j))).join('')+'</div><p>'+(s.topics.length&&s.topics.length<5?'Selected subjects · 5 scenarios':'Full course · 5 scenarios')+'</p><div class="actions">'+btn('back','Back')+btn('start','Begin instruction','','primary')+'</div>',10)
  if(s.stage==='question'){
  const list=questions(),index=s.responses.length,{title,q,options}=displayed(list,index)
  screen('Scenario '+(index+1)+' / '+list.length,title,'<p class="query">'+esc(q)+'</p><div class="options">'+options.map((o,j)=>row('answer',o,j,'ABCDEFGH'[j])).join('')+'</div><div class="actions">'+btn('confirm',index===list.length-1?'Review submission':'Confirm response','','primary')+'</div>',loyal?57+index*7:20+70*index/list.length)
@@ -144,7 +156,7 @@ function render(){
  function update(){const wait=Math.ceil((s.until-Date.now())/1000);b.disabled=wait>0||s.selected==null;b.textContent=wait>0?label+' ('+wait+'s)':label;if(wait<=0)clearInterval(timer)}
  timer=setInterval(update,200);update();return
  }
- if(s.stage==='review')return screen('Final submission','Ready to upload?', '<p>'+esc(s.name)+' · '+esc(s.branch)+'</p><p>ISB officer · '+esc(s.officer)+'</p><p>'+(loyal?'Six written responses and five selections':s.responses.length+' responses')+' recorded. Your supervising officer will advise you of the outcome.</p><small class="note">Your responses will be filed with ISB for officer review.</small><div class="actions">'+btn('finish','Upload session','','primary')+'</div>',90)
+ if(s.stage==='review')return screen('Final submission','Ready to upload?', '<p>'+esc(s.name)+' · '+esc(s.branch)+'</p><p>ISB officer · '+esc(officerLabel(s.officer))+'</p><p>'+(loyal?'Six written responses and five selections':s.responses.length+' responses')+' recorded. Your supervising officer will advise you of the outcome.</p><small class="note">Your responses will be filed with ISB for officer review.</small><div class="actions">'+btn('finish','Upload session','','primary')+'</div>',90)
  finish()
 }
 function finish(){
@@ -159,7 +171,7 @@ function finish(){
  if(!r.ok)throw Error()
  const data=await r.json()
  if(!data.ref)throw Error()
- s.ref=data.ref;delete s.order;delete s.writtenOrder;s.written=[];s.unit='';s.rows=null;s.prompts=null;s.declaration=null;s.responses=[];s.name='';s.topics=[];s.stage='done';save();filed=true
+ s.ref=data.ref;delete s.draw;delete s.order;delete s.writtenOrder;s.written=[];s.unit='';s.rows=null;s.prompts=null;s.declaration=null;s.responses=[];s.name='';s.topics=[];s.stage='done';save();filed=true
  }).catch(()=>{cancelAnimationFrame(timer);move('review');panel.querySelector('h2').textContent='Upload failed. Try again.'})
  const start=performance.now(),reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches
  const duration=reduced?500:8500
@@ -186,14 +198,16 @@ function act(action,v){
  const b=panel.querySelector('[data-act="start"]')
  if(b.disabled)return
  b.disabled=true
- timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/options',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:'{}'}).then(async r=>{
+ panel.querySelectorAll('[data-act]').forEach(el=>el.disabled=true)
+ const topics=s.topics.length?s.topics:[0,1,2,3,4]
+ timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/options',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({course,draw:true,id:s.id,topics})}).then(async r=>{
  if(!r.ok)throw Error()
  const data=await r.json()
  if(!b.isConnected)return
- s.rows=data.rows;s.rev=data.rev
- if(!s.topics.length)s.topics=subjects().map((_,j)=>j)
+ s.draw=data.draw;s.prompts=data.prompts;s.rows=data.rows;s.rev=data.rev
+ s.topics=topics
  ask()
- }).catch(()=>{b.disabled=false;b.textContent='Retry loading subjects'})
+ }).catch(()=>{panel.querySelectorAll('[data-act]').forEach(el=>el.disabled=false);b.textContent='Retry loading subjects'})
  return
  }
  case 'answer':
@@ -217,5 +231,6 @@ if(s.stage==='question')s.selected=null
 render()
 
 setInterval(()=>{if(['topics','question','review','oath','written'].includes(s.stage))reportProgress()?.catch(()=>{})},15000)
+
 
 
