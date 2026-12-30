@@ -14,7 +14,7 @@ const row=(act,text,v,tag,selected=false)=>btn(act,'<span>'+tag+'</span>'+esc(te
 function screen(label,title,html,progress=0){
  panel.innerHTML='<div class="meta"><span>'+esc(label)+'</span><span>ISB / '+esc(s.ref)+'</span></div><progress max="100" value="'+progress+'"></progress><h2 tabindex="-1">'+esc(title)+'</h2>'+html
 }
-function subjects(){return s.prompts.length===5?s.prompts:s.prompts.filter((_,i)=>i%5===0)}
+function subjects(){return s.subjectList||s.prompts.length===5?s.prompts:s.prompts.filter((_,i)=>i%5===0)}
 // Store display order once. The server still grades the original question and answer IDs.
 function shuffled(size){
  const ids=Array.from({length:size},(_,i)=>i)
@@ -118,7 +118,7 @@ function render(){
  {
  const r=await timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/options',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify(loyal?{course,draw:true,id:s.id,topics:[0,1,2,3,4]}:{course,subjects:true})})
  if(!r.ok)throw Error('Try again.')
- const data=await r.json();if(!form.isConnected)return;s.draw=data.draw;s.prompts=data.prompts;s.rows=data.rows;s.rev=data.rev;s.declaration=data.declaration;if(loyal)s.topics=[0,1,2,3,4]
+ const data=await r.json();if(!form.isConnected)return;s.subjectList=data.subjectList;s.draw=data.draw;s.prompts=data.prompts;s.rows=data.rows;s.rev=data.rev;s.declaration=data.declaration;if(loyal)s.topics=[0,1,2,3,4]
  }
  if(!form.isConnected)return
  await track(loyal?'Oath':'Subjects',10)
@@ -148,7 +148,7 @@ function render(){
  s.index++;move('written')}
  return
  }
- if(s.stage==='topics')return screen(s.branch+' / Referral','Select subjects','<p>Choose the subjects marked on your referral. Leave them clear for the full course.</p><div class="options">'+subjects().map((x,j)=>row('topic',x.title,j,s.topics.includes(j)?'✓':'+',s.topics.includes(j))).join('')+'</div><p>'+(s.topics.length&&s.topics.length<5?'Selected subjects · 5 scenarios':'Full course · 5 scenarios')+'</p><div class="actions">'+btn('back','Back')+btn('start','Begin instruction','','primary')+'</div>',10)
+ if(s.stage==='topics')return screen(s.branch+' / Referral','Select subjects','<p>Choose the subjects marked on your referral. Leave blank for all subjects. Short subjects include other questions to make five.</p><div class="options">'+subjects().map((x,j)=>row('topic',x.title,j,s.topics.includes(j)?'✓':'+',s.topics.includes(j))).join('')+'</div><p>'+(s.topics.length&&s.topics.length<subjects().length?'Selected subjects · 5 scenarios':'Full course · 5 scenarios')+'</p><div class="actions">'+btn('back','Back')+btn('start','Begin instruction','','primary')+'</div>',10)
  if(s.stage==='question'){
  const list=questions(),index=s.responses.length,{title,q,options}=displayed(list,index)
  screen('Scenario '+(index+1)+' / '+list.length,title,'<p class="query">'+esc(q)+'</p><div class="options">'+options.map((o,j)=>row('answer',o,j,'ABCDEFGH'[j])).join('')+'</div><div class="actions">'+btn('confirm',index===list.length-1?'Review submission':'Confirm response','','primary')+'</div>',loyal?57+index*7:20+70*index/list.length)
@@ -199,12 +199,12 @@ function act(action,v){
  if(b.disabled)return
  b.disabled=true
  panel.querySelectorAll('[data-act]').forEach(el=>el.disabled=true)
- const topics=s.topics.length?s.topics:[0,1,2,3,4]
+ const topics=s.topics.length?s.topics:subjects().map((_,i)=>i)
  timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/options',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({course,draw:true,id:s.id,topics})}).then(async r=>{
  if(!r.ok)throw Error()
  const data=await r.json()
  if(!b.isConnected)return
- s.draw=data.draw;s.prompts=data.prompts;s.rows=data.rows;s.rev=data.rev
+ s.subjectList=data.subjectList;s.draw=data.draw;s.prompts=data.prompts;s.rows=data.rows;s.rev=data.rev
  s.topics=topics
  ask()
  }).catch(()=>{panel.querySelectorAll('[data-act]').forEach(el=>el.disabled=false);b.textContent='Retry loading subjects'})
@@ -231,6 +231,7 @@ if(s.stage==='question')s.selected=null
 render()
 
 setInterval(()=>{if(['topics','question','review','oath','written'].includes(s.stage))reportProgress()?.catch(()=>{})},15000)
+
 
 
 
