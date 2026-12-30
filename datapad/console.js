@@ -1,0 +1,256 @@
+'use strict'
+if(window.top!==window.self)throw Error('Open the datapad directly.')
+const tabKey=crypto.randomUUID()
+let session=''
+const $=s=>document.querySelector(s),panel=$('section'),notice=$('[role=alert]'),nav=$('nav')
+let course='',user,revision,seq=0,search='',offset=0
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+// Preserve the original identifier in links, form data and API calls.
+const displayName=value=>String(value??'').replace(/(^|\s)\p{L}/gu,part=>part.toUpperCase())
+const shown=value=>esc(displayName(value))
+const time=t=>new Date(t).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short',hour12:true})
+const roles=['Reviewer','Command','Supervisor'],letters='ABCDEFGH'
+const link=(route,label,cls='button')=>'<a class="'+cls+'" href="#'+route+'">'+esc(label)+'</a>'
+const submit=t=>'<button class="primary" type="submit">'+t+'</button>'
+const title=(t,sub=courseName())=>'<div><em>'+esc(sub)+'</em><h1>'+esc(t)+'</h1></div>'
+const pass=(label='Password',field='password')=>'<label>'+label+'<input type="password" name="'+field+'" required maxlength="128" autocomplete="new-password" data-lpignore="true" data-1p-ignore></label>'
+const warning='<p class="warning">Don’t use your real password. Choose one just for ISB. You can change it later.</p>'
+const callsign='<label>Username<input data-lpignore="true" data-1p-ignore name="callsign" minlength="3" maxlength="32" required autocapitalize="none" autocomplete="off" spellcheck="false"></label>'
+function note(t=''){notice.hidden=!t;notice.textContent=t;if(t)notice.scrollIntoView({block:'nearest'})}
+async function api(op,data={}){
+ const r=await fetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/datapad/request',{
+  method:'POST',credentials:'omit',keepalive:op==='logout',redirect:'error',cache:'no-store',
+  signal:AbortSignal.timeout(15000),headers:{'Content-Type':'text/plain'},
+  body:JSON.stringify({op,session,tab:tabKey,data:{...data,course}})
+ })
+ const d=await r.json()
+ if(!r.ok){if(d.error==='Sign in again.')location.reload();throw Error(d.error||'Please try again.')}
+ if(op==='login'||op==='renew')session=d.session
+ if(op==='logout')session=''
+ return d
+}
+function start(){
+ run(async()=>{
+ ;({user}=await api('me'))
+ document.body.classList.toggle('login',!user||!!user.mustChange)
+ if(!user){
+ panel.innerHTML=title('Sign in','ISB console')+'<form autocomplete="off" id="login">'+callsign+pass()+warning+submit('Sign in')+'</form>'
+ return}
+ if(user.mustChange){
+ panel.innerHTML=title('New password required','ISB / '+user.name)+'<p>Choose a new password before opening the console.</p><form id="renew" autocomplete="off">'+pass('New password')+pass('Repeat password','repeat')+warning+submit('Save and continue')+'</form><button data-signout>Sign out</button>'
+ return}
+ $('#who').innerHTML='<b>'+shown(user.name)+'</b><small>'+esc(rankName(user.role))+'</small>'
+ $('aside').hidden=false
+ menu()
+ await route()
+ })
+}
+const courseName=()=>course==='loyalty'?'Imperial Loyalty Check':'Re-education'
+const target=()=>'https://isbandrew.github.io/ISB-Players/'+'?v=officer2&officer='+encodeURIComponent(user.name)+(course==='loyalty'?'&test=loyalty':'')
+function home(){
+ return title('Select a test','Officer datapad')+'<div class="courses">'+[['education','Re-education','Training and follow-up reviews'],['loyalty','Imperial Loyalty Check','Declarations and service records']].map(([id,name,desc],i)=>'<a class="course" href="#'+id+'"><em>0'+(i+1)+' / ISB</em><h2>'+name+'</h2><p>'+desc+'</p><b>Open datapad　→</b></a>').join('')+'</div>'
+}
+function menu(){
+ nav.innerHTML=Object.entries({home:'Home',...(course?{pad:'Datapad',records:'Records',...(user.rights.edit?{bank:'Questions'}:{})}:{}),...(user.role==='Supervisor'?{access:'Accounts'}:{}),...(user.rights.activity?{history:'Activity'}:{}),password:'My account'}).map(([k,v])=>link(k,v,'tab')).join('')
+}
+function renameForm(name){
+ const self=name===user.name
+ return '<form class="card'+(self?' narrow':'')+'" data-op="rename" data-name="'+esc(name)+'" autocomplete="off"><h2>Change username</h2><label>New username<input required name="next" minlength="3" maxlength="32" pattern="[A-Za-z0-9._\\-]{3,32}" autocomplete="off"></label>'+
+ (self?pass('Current password','current'):'')+'<p class="muted">'+(self?'Your other sessions will close.':'The officer will need to sign in again.')+' Existing reports keep the original name. Old usernames stay reserved.</p>'+submit('Save username')+'</form>'
+}
+function permissions(u){
+ if(u.role==='Supervisor')return '<p>Supervisors have full access.</p>'
+ const rights=JSON.parse(u.rights||'{}')
+ return '<form data-op="rights" class="card" data-name="'+esc(u.name)+'"><h2>Custom access</h2><p class="muted">Viewers can always move existing review dates. Changing roles resets these choices.</p>'+Object.entries({schedule:'Create reviews',delete:'Delete reminders',edit:'View and change answer keys',activity:'View activity history'}).map(([k,label])=>'<label class="permission"><input type="checkbox" name="'+k+'" '+((rights[k]??(u.role==='Command'))?'checked':'')+'>'+label+'</label>').join('')+submit('Save permissions')+'</form>'
+}
+function missedEntry(e){return e.text===undefined&&(e.miss??(e.answer!==e.correct))}
+function resultLabel(r,missed){
+  if(r.status==='FAIL'||r.status==='PASS')return '<strong class="'+(r.status==='FAIL'?'bad':'good')+'">'+r.status+'</strong>'
+  return '<strong class="'+(missed?'bad':'good')+'">'+(missed?missed+' missed':'All selections correct')+'</strong>'
+}
+function record(r){
+ const entries=JSON.parse(r.entries),miss=entries.filter(missedEntry).length
+ return link('records','‹ All records','under')+'<div class="card">'+title(displayName(r.person),r.branch+' / '+r.ref)+'<p>ISB officer · '+shown(r.officer)+'<small>'+time(r.ts)+'</small></p>'+resultLabel(r,miss)+(r.status==='PASS'||r.status==='FAIL'?'<small>Imported loyalty record</small>':course==='loyalty'?'<small>Written responses require officer review.</small>':'')+'</div>'+entries.sort((a,b)=>Number(missedEntry(b))-Number(missedEntry(a))).map(e=>'<div class="card"><em>'+esc(e.title)+'</em><h3>'+esc(e.q)+'</h3>'+(e.text!==undefined?'<p class="statement">'+esc(e.text)+'</p>':'<p class="'+(missedEntry(e)?'bad':'good')+'">'+(missedEntry(e)?'✕ ':'✓ ')+esc(e.selected??e.opts[e.answer])+'</p>'+(missedEntry(e)&&e.opts?'<p>Expected · '+esc(e.opts[e.correct])+'</p>':'')+(user.rights.edit?link('bank/'+e.id,'Manage answers','under'):''))+'</div>').join('')
+}
+function listing(d){
+ return '<div class="spread">'+title('Records')+'<a class="button" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a>'+'</div><form class="row" id="search"><input aria-label="Find a record" name="query" placeholder="Search records" value="'+esc(search)+'"><button class="primary">Search</button><button type="button" data-reset>'+(search?'Clear':'Refresh')+'</button></form>'+(d.length?'<div class="ledger"><div class="line labels"><span>Name</span><span>ISB officer</span><span>Submitted</span><span>Result</span></div>'+d.slice(0,20).map(r=>{
+ const missed=r.missed??JSON.parse(r.entries).filter(missedEntry).length
+ return '<a class="line" href="#record/'+esc(r.id)+'"><span><b>'+shown(r.person)+'</b><small>'+esc(r.branch)+' · '+esc(r.ref)+'</small></span><span>'+shown(r.officer)+'</span><span>'+time(r.ts)+'</span><span>'+resultLabel(r,missed)+'</span><i>›</i></a>'
+ }).join('')+'</div>':'<div class="card">'+(search?'No matching records.':'No records yet.')+'</div>')+'<div class="row">'+(offset?'<button data-page="-20">Previous</button>':'')+(d.length>20?'<button data-page="20">Next</button>':'')+'</div>'
+}
+function editor(d,id){
+ revision=d.rev
+ const heading='<div class="spread">'+title('Questions')+'<button data-op="restoreAll">Restore all defaults</button></div>'
+ if(course==='loyalty'&&id===undefined)return heading+d.bank.map(x=>link('bank/'+x.id,x.title+' · '+x.q,'item')).join('')
+ if(id===undefined)return heading+d.bank.filter(x=>x.id%5===0).map(x=>'<details><summary>'+esc(x.title)+'</summary>'+d.bank.slice(x.id,x.id+5).map(q=>link('bank/'+q.id,(q.id%5+1)+'. '+q.q,'item')).join('')+'</details>').join('')
+ const x=d.bank[id];if(!x)return link('bank','Choose a question')
+ return link('bank','‹ All questions','under')+'<div class="card"><em>'+esc(x.title)+' / '+(x.id%5+1)+'</em><h2>'+esc(x.q)+'</h2>'+x.opts.map((o,j)=>{
+ const correct=d.keys[id]===j
+ return '<div class="option '+(correct?'correct':'')+'"><span>'+esc(o)+'</span><div>'+(correct?'<strong class="good">✓ Correct</strong>':'<button data-op="change" data-id="'+x.id+'" data-value="'+j+'">Mark correct</button>'+(x.opts.length>2?'<button class="remove" data-op="remove" data-id="'+x.id+'" data-value="'+j+'">Remove</button>':''))+'</div></div>'
+ }).join('')+(x.opts.length<8?'<form class="row" id="add" data-id="'+x.id+'"><input aria-label="New answer" required name="text" maxlength="180" placeholder="New answer">'+submit('Add answer')+'</form>':'')+'<small>To remove the correct answer, mark another one correct first. Keep at least two choices.</small><p><button data-op="restore" data-id="'+x.id+'">Restore this question</button></p></div>'
+}
+const rankName=r=>r==='Reviewer'?'Viewer':r
+const rankNotes={
+ Reviewer:'View live progress and records. Reschedule existing reviews. No deletion, answer editing or account access.',
+ Command:'All viewer access, plus creating and deleting reminders, editing answer choices and checking activity. No account management.',
+ Supervisor:'Full command access, plus managing accounts, permissions and password resets. Submitted reports stay on file.'
+}
+const roleSelect=role=>'<label>Access level<select name="role">'+roles.map(r=>'<option value="'+r+'" '+(r===role?'selected':'')+'>'+rankName(r)+'</option>').join('')+'</select></label><p class="ranknote" aria-live="polite">'+rankNotes[role]+'</p>'
+panel.addEventListener('change',e=>{
+ if(e.target.name==='role')e.target.form.querySelector('.ranknote').textContent=rankNotes[e.target.value]
+})
+const stateLabel=u=>!u.active?'Disbanded':u.pending?'Password required':'Active'
+const badge=u=>'<strong class="'+(!u.active?'bad':u.pending?'pending':'good')+'">'+stateLabel(u)+'</strong>'
+function access(d,id){
+ const back=link('access','‹ Accounts','under')
+ if(id==='new-account!')return back+'<form class="card narrow" id="create" autocomplete="off">'+title('New account','Accounts')+callsign+roleSelect('Reviewer')+pass('Temporary password')+'<p class="muted">The officer will choose their own password on first sign-in.</p>'+warning+submit('Create account')+'</form>'
+ if(id){
+ const u=d.users.find(x=>x.name===id)
+ if(!u)return back
+ const name=esc(u.name)
+ const head=back+'<div class="spread">'+title(displayName(u.name),'Accounts / '+rankName(u.role))+badge(u)+'</div><p class="muted">Last sign-in · '+(u.lastLogin?time(u.lastLogin):'No sign-in yet')+'</p>'
+ if(u.name===user.name||u.root)return head+'<div class="card">'+(u.name===user.name?link('password','Manage my account'):'Owner account · Protected')+'</div>'
+ const issue='<form data-op="account" data-name="'+name+'" data-rank="'+u.role+'" autocomplete="off">'+pass('Temporary password')+'<p class="muted">The officer must replace it at their next sign-in.</p>'+warning+submit(u.active?'Set temporary password':'Restore account')+'</form>'
+ if(!u.active)return head+'<div class="card narrow"><h2>Restore access</h2>'+issue+'</div>'
+ return head+'<div class="groups"><form class="card" data-op="role" data-name="'+name+'"><h2>Permissions</h2>'+roleSelect(u.role)+submit('Save role')+'</form><div class="card"><h2>Password</h2><p class="muted">'+(u.pending?'This officer needs a new password before they can use the console.':'Sign this officer out and ask them to change their password at the next login.')+'</p>'+(u.pending?'':'<button data-force="'+name+'">Require password change</button>')+'</div>'+renameForm(u.name)+permissions(u)+'</div><details><summary>Forgotten password</summary>'+issue+'</details><div class="card danger"><h2>Disband account</h2><p class="muted">Ends all sessions and removes access. Existing records and activity stay on file.</p><button class="remove" data-disable="'+name+'">Disband account</button></div>'
+ }
+ return '<div class="spread">'+title('Accounts','Supervisor')+link('access/new-account!','+ New account','button primary')+'</div><p class="muted">Select an officer to manage access. All officers can read records and reschedule reviews.</p><div class="ledger"><div class="line labels"><span>Username</span><span>Role</span><span>Last sign-in</span><span>Status</span></div>'+d.users.map(u=>'<a class="line" href="#access/'+esc(u.name)+'"><span><b>'+shown(u.name)+'</b><small>'+(u.root?'Owner':u.name===user.name?'You':'')+'</small></span><span>'+rankName(u.role)+'</span><span>'+(u.lastLogin?time(u.lastLogin):'Never')+'</span><span>'+badge(u)+'</span><i>›</i></a>').join('')+'</div>'
+}
+const dayKey=t=>{const d=new Date(t);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const clock=t=>new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true})
+const pretty=t=>new Date(t).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})
+function liveList(data){
+ return data.sessions.map(x=>'<div class="session"><div><b>'+shown(x.person)+'</b><small>'+shown(x.officer)+' · '+(data.now-x.ts>90000&&x.pct<100?'Inactive · ':'')+esc(x.step)+' · '+clock(x.ts)+'</small></div><progress max="100" value="'+x.pct+'"></progress><strong>'+x.pct+'%</strong></div>').join('')||'<p class="muted">Waiting for a player to confirm their name and officer.</p>'
+}
+function pad(d){
+ const today=dayKey(d.now)
+ const form=x=>((user.rights.schedule||(x.person&&user.role==='Reviewer'))?
+  '<form class="reviewForm" data-op="schedule" data-mod="'+(x.modified||0)+'">'+
+  (x.person?'<input type="hidden" name="person" value="'+esc(x.person)+'">':'<label>Player<input name="person" required maxlength="90"></label>')+
+  '<label>Next review<input type="date" required name="due" min="'+today+'" value="'+dayKey(Math.max(x.due||d.now,d.now))+'"></label>'+
+  submit(x.person?'Save date':'Schedule')+'</form>':'')+
+  (user.rights.delete&&x.person?'<button class="remove" data-delete="'+esc(x.person)+'" data-mod="'+x.modified+'">Delete reminder</button>':'')
+ return '<div class="spread">'+title(courseName(),'Officer datapad')+'<a class="button primary" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a></div><div class="card"><h2>Live sessions</h2><div id="live">'+liveList(d)+'</div><small id="fresh">Refreshed '+clock(d.now)+' · Local time</small></div><div class="spread"><h2>Re-evaluations</h2><strong class="pending">'+d.reviews.filter(x=>dayKey(x.due)<=today).length+' due</strong></div><p class="muted">Select a player to view missed questions or change the review date.</p>'+(user.rights.schedule?'<details><summary>+ Schedule a review</summary>'+form({})+'</details>':'')+d.reviews.map(x=>{
+ const due=dayKey(x.due),status=due<today?'Overdue':due===today?'Due today':due<=dayKey(d.now+7*86400000)?'Due soon':'Scheduled'
+ return '<details><summary><span>'+shown(x.person)+'<small>'+pretty(x.due)+'</small></span><strong class="'+(due<=today?'bad':status==='Due soon'?'pending':'good')+'">'+status+'</strong></summary><small>Last submission · '+(x.lastTest?time(x.lastTest):'Manually scheduled')+'</small><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+form(x)+'</details>'
+ }).join('')
+}
+panel.addEventListener('toggle',async e=>{
+ const details=e.target
+ const box=details.querySelector('[data-details]')
+ if(!details.open||!box||box.dataset.loaded)return
+ box.textContent='Loading report…'
+ try{
+   const data=await api('reviewDetails',{person:box.dataset.details})
+   box.innerHTML='<b>'+esc(data.summary)+'</b>'+(data.misses.length?'<h3>Missed questions</h3><ul>'+data.misses.map(q=>'<li>'+esc(q)+'</li>').join('')+'</ul>':'')+(data.id?link('record/'+data.id,'Open report','under'):'')
+   box.dataset.loaded='1'
+ }catch{box.textContent='Could not load details. Close and reopen to retry.'}
+},true)
+let padStamp=''
+let syncing=false
+async function refreshPad(){
+ const live=$('#live')
+ if(!live||document.hidden||syncing)return
+ syncing=true
+ try{
+ const d=await api('pad')
+ if(!live.isConnected)return
+ const stamp=JSON.stringify([dayKey(d.now),d.reviews])
+ if(stamp!==padStamp&&!panel.querySelector('details[open]')){panel.innerHTML=pad(d);padStamp=stamp;return}
+ live.innerHTML=liveList(d)
+ $('#fresh').textContent=stamp!==padStamp?'Updates available. Close the open review to refresh.':'Refreshed '+clock(d.now)+' · Local time'
+ }catch{if(live.isConnected)$('#fresh').textContent='Connection lost. Retrying…'}
+ finally{syncing=false}
+}
+setInterval(refreshPad,3000)
+document.addEventListener('visibilitychange',refreshPad)
+async function route(){
+ if(!user||user.mustChange)return
+ const ticket=++seq,[page,id]=location.hash.slice(1).split('/')
+ let tab=page||'home'
+ if(['education','loyalty'].includes(page)){course=page;search='';offset=0;tab='pad'}
+ if(tab==='home'){offset=0;search='';course='';}
+ if(!course&&['records','pad','bank','record'].includes(tab))tab='home'
+ menu()
+ const current=tab==='record'?'records':tab
+ nav.querySelectorAll('a').forEach(a=>a.classList.toggle('on',a.hash==='#'+current))
+ note();panel.innerHTML='<p class="muted">Loading…</p>'
+ let html=''
+ if(tab==='home')html=home()
+ else if(tab==='pad'){const d=await api('pad');padStamp=JSON.stringify([dayKey(d.now),d.reviews]);html=pad(d)}
+ else if(tab==='records')html=listing(await api('records',{search,offset}))
+ else if(tab==='record')html=record(await api('record',{id}))
+ else if(tab==='bank')html=editor(await api('bank'),id)
+ else if(tab==='access')html=access(await api('admin'),id)
+ else if(tab==='history')html=title('Activity')+(await api('history')).map(e=>'<div class="item"><span>'+esc(e.event)+'<small>'+shown(e.actor)+' · '+time(e.ts)+'</small></span></div>').join('')
+ else if(tab==='password')html=title('My account',displayName(user.name))+renameForm(user.name)+'<form class="card" id="password" autocomplete="off"><h2>Change password</h2>'+pass('Current console password','current')+pass('New console password')+warning+submit('Change password')+'</form>'
+ else html=link('records','Open records')
+ if(ticket===seq){panel.innerHTML=html;window.scrollTo(0,0)}
+}
+async function run(fn){try{await fn()}catch(e){note(e instanceof TypeError?'Unable to reach the datapad. Reload and try again.':e.name==='TimeoutError'?'Connection timed out. Please retry.':e.message)}}
+panel.onsubmit=e=>{
+ e.preventDefault()
+ const f=e.target,op=f.dataset.op||f.id,d=Object.fromEntries(new FormData(f)),b=f.querySelector('button')
+ if(b.disabled)return
+ b.disabled=true;note()
+ run(async()=>{try{
+ if(op==='renew'){
+ if(d.password!==d.repeat)throw Error('Passwords do not match.')
+ await api(op,{password:d.password});history.replaceState(null,'',location.pathname);start();return}
+ if(op==='login'){await api('login',{name:d.callsign,password:d.password});if(!location.hash.startsWith('#access'))history.replaceState(null,'',location.pathname);start();return}
+ if(op==='rename'){
+ const name=f.dataset.name
+ if(!confirm('Change '+displayName(name)+' to '+displayName(d.next.trim().toLowerCase())+'? The old username will stay reserved.'))return
+ const result=await api('rename',{name,next:d.next,current:d.current})
+ if(name===user.name){start();return}
+ history.replaceState(null,'','#access/'+result.name)
+ await route();note('Username updated.');return}
+ if(op==='schedule'){
+ const modified=Number(f.dataset.mod)
+ await api('schedule',{person:d.person.trim(),due:Date.parse(d.due+'T12:00:00'),modified,create:!modified})
+ await route();note('Review scheduled.');return}
+ if(op==='search'){search=d.query;offset=0;return route()}
+ if(op==='create'){await api('account',{name:d.callsign,password:d.password,role:d.role,create:true});history.replaceState(null,'','#access')}
+ else if(op==='account')await api('account',{name:f.dataset.name,password:d.password,role:f.dataset.rank})
+ else if(op==='rights')await api('rights',{name:f.dataset.name,schedule:!!d.schedule,delete:!!d.delete,activity:!!d.activity,edit:!!d.edit})
+ else if(op==='role')await api('role',{name:f.dataset.name,role:d.role})
+ else if(op==='change')await api(op,{id:+f.dataset.id,value:+d.answer})
+ else if(op==='add')await api(op,{id:+f.dataset.id,text:d.text,rev:revision})
+ else await api(op,d)
+ await route();note(({add:'Answer added.',change:'Correct answer saved.',password:'Console password updated.',create:'Account created. A new password is required at first sign-in.',role:'Access updated.'})[op]||'Saved.')
+ }finally{b.disabled=false}})
+}
+panel.onclick=e=>{
+ const el=e.target.closest('button');if(!el)return
+ run(async()=>{
+ if(el.dataset.delete){
+ if(!confirm('Delete the reminder for '+displayName(el.dataset.delete)+'? Their report stays on file.'))return
+ await api('unschedule',{person:el.dataset.delete,modified:Number(el.dataset.mod)})}
+ else if(el.hasAttribute('data-reset')){search='';offset=0}
+ else if(el.dataset.page)offset=Math.max(0,offset+Number(el.dataset.page))
+ else if(el.hasAttribute('data-signout'))return $('#logout').click()
+ else if(el.dataset.force||el.dataset.disable){
+ const name=el.dataset.force||el.dataset.disable
+ if(!confirm(el.dataset.force?'Sign out '+displayName(name)+' and require a new password?':'Disband '+displayName(name)+'? This immediately ends their access.'))return
+ await api(el.dataset.force?'force':'disable',{name})
+ }
+ else if(el.dataset.op){
+ if(el.dataset.op==='restoreAll'&&!confirm('Restore all default answers and correct choices for '+courseName()+'? Saved reports and the other test will stay as they are.'))return
+ if(el.dataset.op==='restore'&&!confirm('Restore the original answers and correct choice for this question?'))return
+ if(el.dataset.op==='remove'&&!confirm('Remove this answer from future sessions?'))return
+ el.disabled=true
+ try{await api(el.dataset.op,{id:+el.dataset.id,value:+el.dataset.value,rev:revision})}finally{el.disabled=false}
+ } 
+ else return
+ await route()
+ if(el.dataset.op?.startsWith('restore'))note('Default answers restored.')
+ })
+}
+$('#logout').onclick=()=>run(async()=>{await api('logout');history.replaceState(null,'',location.pathname);location.reload()})
+window.onhashchange=()=>{if(user&&!user.mustChange)run(route)}
+window.onpageshow=e=>{if(e.persisted)location.reload()}
+start()
+window.addEventListener('pagehide',()=>{
+ if(session)api('logout').catch(()=>{})
+ session=''
+})
