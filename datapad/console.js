@@ -46,17 +46,17 @@ function start(){
  })
 }
 const courseName=()=>course==='loyalty'?'Imperial Loyalty Check':'Re-education'
-const target=()=>'https://isbandrew.github.io/ISB-Players/?'+(course==='loyalty'?'test=loyalty&':'')+'v=draw1'
+const target=()=>'https://isbandrew.github.io/ISB-Players/?'+(course==='loyalty'?'test=loyalty&':'')+'v=bin2'
 function pulse(){
  if(user&&!user.mustChange)api('pulse').catch(()=>{})
 }
 setInterval(pulse,25000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pulse()})
 function home(){
- return title('Select a test','Officer datapad')+'<div class="courses">'+[['education','Re-education','Training and follow-up reviews'],['loyalty','Imperial Loyalty Check','Declarations and service records']].map(([id,name,desc],i)=>'<a class="course" href="#'+id+'"><em>0'+(i+1)+' / ISB</em><h2>'+name+'</h2><p>'+desc+'</p><b>Open datapad　→</b></a>').join('')+'</div>'
+ return title('Select a test','Officer datapad')+'<div class="courses">'+[['loyalty','Imperial Loyalty Check','Declarations and service records'],['education','Re-education','Training and follow-up reviews']].map(([id,name,desc],i)=>'<a class="course" href="#'+id+'"><em>0'+(i+1)+' / ISB</em><h2>'+name+'</h2><p>'+desc+'</p><b>Open datapad　→</b></a>').join('')+'</div>'
 }
 function menu(){
- nav.innerHTML=Object.entries({home:'Home',...(course?{pad:'Datapad',records:'Records',...(user.rights.edit?{bank:'Questions'}:{})}:{}),...(user.role==='Supervisor'?{access:'Accounts'}:{}),...(user.rights.activity?{history:'Activity'}:{}),password:'My account'}).map(([k,v])=>link(k,v,'tab')).join('')
+ nav.innerHTML=Object.entries({home:'Home',...(course?{pad:'Datapad',records:'Records',...(user.role==='Supervisor'?{bin:'Bin'}:{}),...(user.rights.edit?{bank:'Questions'}:{})}:{}),...(user.role==='Supervisor'?{access:'Accounts'}:{}),...(user.rights.activity?{history:'Activity'}:{}),password:'My account'}).map(([k,v])=>link(k,v,'tab')).join('')
 }
 function renameForm(name){
  const self=name===user.name
@@ -75,7 +75,7 @@ function resultLabel(r,missed){
 }
 function record(r){
  const entries=JSON.parse(r.entries),miss=entries.filter(missedEntry).length
- return link('records','‹ All records','under')+'<div class="card">'+title(displayName(r.person),r.branch+' / '+r.ref)+'<p>ISB officer · '+shown(r.officer)+'<small>'+time(r.ts)+'</small></p>'+resultLabel(r,miss)+(r.status==='PASS'||r.status==='FAIL'?'<small>Imported loyalty record</small>':course==='loyalty'?'<small>Written responses require officer review.</small>':'')+'</div>'+entries.sort((a,b)=>Number(missedEntry(b))-Number(missedEntry(a))).map(e=>'<div class="card"><em>'+esc(e.title)+'</em><h3>'+esc(e.q)+'</h3>'+(e.text!==undefined?'<p class="statement">'+esc(e.text)+'</p>':'<p class="'+(missedEntry(e)?'bad':'good')+'">'+(missedEntry(e)?'✕ ':'✓ ')+esc(e.selected??e.opts[e.answer])+'</p>'+(missedEntry(e)&&e.opts?'<p>Expected · '+esc(e.opts[e.correct])+'</p>':'')+(user.rights.edit?link('bank/'+e.id,'Manage answers','under'):''))+'</div>').join('')
+ return '<div class="spread">'+link('records','‹ All records','under')+(['Supervisor','Command'].includes(user.role)?'<button class="remove" data-file="trash" data-id="'+esc(r.id)+'">Move to bin</button>':'')+'</div>'+'<div class="card">'+title(displayName(r.person),r.branch+' / '+r.ref)+'<p>ISB officer · '+shown(r.officer)+'<small>'+time(r.ts)+'</small></p>'+resultLabel(r,miss)+(r.status==='PASS'||r.status==='FAIL'?'<small>Imported loyalty record</small>':course==='loyalty'?'<small>Written responses require officer review.</small>':'')+'</div>'+entries.sort((a,b)=>Number(missedEntry(b))-Number(missedEntry(a))).map(e=>'<div class="card"><em>'+esc(e.title)+'</em><h3>'+esc(e.q)+'</h3>'+(e.text!==undefined?'<p class="statement">'+esc(e.text)+'</p>':'<p class="'+(missedEntry(e)?'bad':'good')+'">'+(missedEntry(e)?'✕ ':'✓ ')+esc(e.selected??e.opts[e.answer])+'</p>'+(missedEntry(e)&&e.opts?'<p>Expected · '+esc(e.opts[e.correct])+'</p>':'')+(user.rights.edit?link('bank/'+e.id,'Manage answers','under'):''))+'</div>').join('')
 }
 function listing(d){
  return '<div class="spread">'+title('Records')+'<a class="button" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a>'+'</div><form class="row" id="search"><input aria-label="Find a record" name="query" placeholder="Search records" value="'+esc(search)+'"><button class="primary">Search</button><button type="button" data-reset>'+(search?'Clear':'Refresh')+'</button></form>'+(d.length?'<div class="ledger"><div class="line labels"><span>Name</span><span>ISB officer</span><span>Submitted</span><span>Result</span></div>'+d.slice(0,20).map(r=>{
@@ -89,9 +89,11 @@ function editor(d,id){
  const heading='<div class="spread">'+title('Questions')+'<button data-op="restoreAll">Restore all defaults</button></div>'
  if(id===undefined){
   const create='<details><summary>+ Add question</summary><form class="card narrow" data-op="newQuestion">'+
-    '<label>Subject<select name="topic">'+subjects.map((t,i)=>'<option value="'+i+'">'+esc(t)+'</option>').join('')+'</select></label>'+
     '<label>Question<input name="prompt" required maxlength="500"></label>'+
-    ['Correct answer','Other answer','Other answer (optional)','Other answer (optional)'].map((label,i)=>'<label>'+label+'<input name="answer'+i+'" maxlength="180" '+(i<2?'required':'')+'></label>').join('')+
+    '<label>Correct answer<input name="answer0" required maxlength="180"></label>'+
+    '<label>Other choice<input name="answer1" required maxlength="180"></label>'+
+    '<label>Subject (optional)<input name="subject" list="subjects" placeholder="General" maxlength="60"></label>'+
+    '<datalist id="subjects">'+subjects.map(t=>'<option value="'+esc(t)+'"></option>').join('')+'</datalist>'+
     submit('Add question')+'</form></details>'
   const list=subjects.map(t=>{
     const group=d.bank.filter(x=>x.title===t)
@@ -107,9 +109,9 @@ function editor(d,id){
 }
 const rankName=r=>r==='Reviewer'?'Viewer':r
 const rankNotes={
- Reviewer:'View live progress and records. Reschedule existing reviews. No deletion, answer editing or account access.',
- Command:'All viewer access, plus creating and deleting reminders, editing answer choices and checking activity. No account management.',
- Supervisor:'Full command access, plus managing accounts, permissions and password resets. Submitted reports stay on file.'
+ Reviewer:'View live progress and records. Reschedule reviews and dismiss your own recommendations. No deletion, answer editing or account access.',
+ Command:'Dismiss any recommendation and move records to the bin. Viewer access, plus creating and deleting reminders, editing answer choices and checking activity. No account management.',
+ Supervisor:'Full command access, plus managing accounts, permissions and password resets. Only supervisors can open the bin, restore records or permanently delete them.'
 }
 const roleSelect=role=>'<label>Access level<select name="role">'+roles.map(r=>'<option value="'+r+'" '+(r===role?'selected':'')+'>'+rankName(r)+'</option>').join('')+'</select></label><p class="ranknote" aria-live="polite">'+rankNotes[role]+'</p>'
 panel.addEventListener('change',e=>{
@@ -148,8 +150,8 @@ function pad(d){
   (user.rights.delete&&x.person&&x.due?'<button class="remove" data-delete="'+esc(x.person)+'" data-mod="'+x.modified+'">Delete reminder</button>':'')
  return '<div class="spread">'+title(courseName(),'Officer datapad')+'<a class="button primary" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a></div><div class="card"><h2>Live sessions</h2><div id="live">'+liveList(d)+'</div><small id="fresh">Refreshed '+clock(d.now)+' · Local time</small></div><div class="spread"><h2>Re-evaluations</h2><strong class="pending">'+d.reviews.filter(x=>x.due&&dayKey(x.due)<=today).length+' due</strong></div><p class="muted">Select a player to view missed questions or change the review date.</p>'+(user.rights.schedule?'<details><summary>+ Schedule a review</summary>'+form({})+'</details>':'')+d.reviews.map(x=>{
  if(!x.due){
-  const actions=user.rights.schedule||user.role==='Reviewer'?form(x)+'<div class="row"><button data-later>Decide later</button><button data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Don’t reschedule</button></div>':''
-  return '<details><summary><span>'+shown(x.person)+'<small>Not scheduled</small></span><strong class="pending">Needs review</strong></summary><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+actions+'</details>'
+  const actions=form(x)+'<div class="row"><button data-later>Decide later</button>'+(x.canDismiss?'<button data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Dismiss</button>':'')+'</div>'
+  return '<details><summary><span>'+shown(x.person)+'<small>Officer · '+shown(x.officer)+'</small></span><strong class="pending">Recommended</strong></summary><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+actions+'</details>'
  }
  const due=dayKey(x.due),status=due<today?'Overdue':due===today?'Due today':due<=dayKey(d.now+7*86400000)?'Due soon':'Scheduled'
  return '<details><summary><span>'+shown(x.person)+'<small>'+pretty(x.due)+'</small></span><strong class="'+(due<=today?'bad':status==='Due soon'?'pending':'good')+'">'+status+'</strong></summary><small>Last submission · '+(x.lastTest?time(x.lastTest):'Manually scheduled')+'</small><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+form(x)+'</details>'
@@ -198,6 +200,10 @@ async function route(){
  let html=''
  if(tab==='home')html=home()
  else if(tab==='pad'){const d=await api('pad');padStamp=JSON.stringify([dayKey(d.now),d.reviews]);html=pad(d)}
+ else if(tab==='bin'&&course&&user.role==='Supervisor'){
+  const files=await api('bin')
+  html=title('Bin')+(files.length?files.map(r=>'<div class="card"><h3>'+shown(r.person)+' · '+esc(r.ref)+'</h3><small>Moved by '+shown(r.actor)+' · '+time(r.ts)+'</small><div class="row">'+[['recoverRecord','Recover'],['purge','Delete permanently']].map(([op,label])=>'<button class="'+(op==='purge'?'remove':'primary')+'" data-file="'+op+'" data-id="'+esc(r.id)+'" data-ts="'+r.ts+'">'+label+'</button>').join('')+'</div></div>').join(''):'<p class="muted">The bin is empty.</p>')
+ }
  else if(tab==='records')html=listing(await api('records',{search,offset}))
  else if(tab==='record')html=record(await api('record',{id}))
  else if(tab==='bank')html=editor(await api('bank'),id)
@@ -226,9 +232,9 @@ panel.onsubmit=e=>{
  history.replaceState(null,'','#access/'+result.name)
  await route();note('Username updated.');return}
  if(op==='newQuestion'){
- const answers=[d.answer0,d.answer1,d.answer2,d.answer3].map(x=>x.trim())
+ const answers=[d.answer0,d.answer1].map(x=>x.trim())
  if(!answers[0]||!answers[1])throw Error('Enter a correct answer and another choice.')
- await api(op,{topic:Number(d.topic),q:d.prompt,answers:answers.filter(Boolean),correct:0,rev:revision})
+ await api(op,{subject:d.subject,q:d.prompt,answers:answers.filter(Boolean),correct:0,rev:revision})
  await route();note('Question added.');return}
  if(op==='schedule'){
  const modified=Number(f.dataset.mod)
@@ -248,9 +254,17 @@ panel.onsubmit=e=>{
 panel.onclick=e=>{
  const el=e.target.closest('button');if(!el)return
  run(async()=>{
+ if(el.dataset.file){
+  const op=el.dataset.file
+  if(!confirm({trash:'Move this report and its linked follow-up to the bin?',recoverRecord:'Recover this report?',purge:'Permanently delete this report? This cannot be undone.'}[op]))return
+  el.disabled=true
+  try{await api(op,{id:el.dataset.id,ts:Number(el.dataset.ts)})}finally{el.disabled=false}
+  if(op==='trash'){location.hash='records';return}
+  return route()
+ }
  if(el.hasAttribute('data-later')){el.closest('details').open=false;return}
  if(el.dataset.dismiss){
- if(!confirm('Close this follow-up without scheduling? The report stays on file.'))return
+ if(!confirm('Dismiss this recommendation? The report stays on file.'))return
  await api('dismiss',{person:el.dataset.dismiss,modified:Number(el.dataset.mod)})}
  else if(el.dataset.delete){
  if(!confirm('Delete the reminder for '+displayName(el.dataset.delete)+'? Their report stays on file.'))return
@@ -283,4 +297,5 @@ window.addEventListener('pagehide',()=>{
  if(session)api('logout').catch(()=>{})
  session=''
 })
+
 
