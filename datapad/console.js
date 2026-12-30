@@ -34,7 +34,9 @@ function start(){
  ;({user}=await api('me'))
  document.body.classList.toggle('login',!user||!!user.mustChange)
  if(!user){
- panel.innerHTML=title('Sign in','ISB console')+'<form autocomplete="off" id="login">'+callsign+pass()+warning+submit('Sign in')+'</form>'
+ const transferred=sessionStorage.getItem('isb.transferred')==='1'
+ sessionStorage.removeItem('isb.transferred')
+ panel.innerHTML=(transferred?'<p class="good" role="status">Ownership transferred. The new owner’s account is protected.</p>':'')+title('Sign in','ISB console')+'<form autocomplete="off" id="login">'+callsign+pass()+warning+submit('Sign in')+'</form>'
  return}
  if(user.mustChange){
  panel.innerHTML=title('New password required','ISB / '+user.name)+'<p>Choose a new password before opening the console.</p><form id="renew" autocomplete="off">'+pass('New password')+pass('Repeat password','repeat')+warning+submit('Save and continue')+'</form><button data-signout>Sign out</button>'
@@ -130,7 +132,7 @@ function access(d,id){
  if(u.name===user.name||u.root)return head+'<div class="card">'+(u.name===user.name?link('password','Manage my account'):'Owner account · Protected')+'</div>'
  const issue='<form data-op="account" data-name="'+name+'" data-rank="'+u.role+'" autocomplete="off">'+pass('Temporary password')+'<p class="muted">The officer must replace it at their next sign-in.</p>'+warning+submit(u.active?'Set temporary password':'Restore account')+'</form>'
  if(!u.active)return head+'<div class="card narrow"><h2>Restore access</h2>'+issue+'</div>'
- const transfer=user.root&&!u.pending?'<details><summary>Transfer ownership</summary><form data-op="transfer" data-name="'+name+'" autocomplete="off"><h2>Make '+shown(u.name)+' the owner?</h2><p>Only the new owner can transfer ownership again. Their account will be protected. You will stay a supervisor and your account can be disbanded. Both of you will be signed out.</p><p>The original owner recovery link will stop working. Make sure the new owner knows their password.</p>'+pass('Your current datapad password')+submit('Transfer ownership')+'</form></details>':''
+ const transfer=user.root&&!u.pending?'<details><summary>Transfer ownership</summary><form data-op="transfer" data-name="'+name+'" autocomplete="off"><p>The new owner’s account will be protected.</p>'+pass('Your current datapad password')+submit('Transfer ownership')+'</form></details>':''
  return head+'<div class="groups"><form class="card" data-op="role" data-name="'+name+'"><h2>Permissions</h2>'+roleSelect(u.role)+submit('Save role')+'</form><div class="card"><h2>Password</h2><p class="muted">'+(u.pending?'This officer needs a new password before they can use the console.':'Sign this officer out and ask them to change their password at the next login.')+'</p>'+(u.pending?'':'<button data-force="'+name+'">Require password change</button>')+'</div>'+renameForm(u.name)+permissions(u)+'</div><details><summary>Forgotten password</summary>'+issue+'</details>'+transfer+'<div class="card danger"><h2>Disband account</h2><p class="muted">Ends all sessions and removes access. Existing records and activity stay on file.</p><button class="remove" data-disable="'+name+'">Disband account</button></div>'
  }
  return '<div class="spread">'+title('Accounts','Supervisor')+link('access/new-account!','+ New account','button primary')+'</div><p class="muted">Select an officer to manage access. All officers can read records and reschedule reviews.</p><div class="ledger"><div class="line labels"><span>Username</span><span>Role</span><span>Last sign-in</span><span>Status</span></div>'+d.users.map(u=>'<a class="line" href="#access/'+esc(u.name)+'"><span><b>'+shown(u.name)+'</b><small>'+(u.root?'Owner':u.name===user.name?'You':'')+'</small></span><span>'+rankName(u.role)+'</span><span>'+(u.lastLogin?time(u.lastLogin):'Never')+'</span><span>'+badge(u)+'</span><i>›</i></a>').join('')+'</div>'
@@ -229,9 +231,10 @@ panel.onsubmit=e=>{
  await api(op,{password:d.password});if(!reportLink())history.replaceState(null,'',location.pathname);start();return}
  if(op==='login'){await api('login',{name:d.callsign,password:d.password});if(!reportLink()&&!location.hash.startsWith('#access'))history.replaceState(null,'',location.pathname);start();return}
  if(op==='transfer'){
- if(!confirm('Transfer ownership to '+displayName(f.dataset.name)+'? You cannot undo this yourself.'))return
+ if(!confirm('Transfer ownership to '+displayName(f.dataset.name)+'?'))return
  await api('transfer',{name:f.dataset.name,password:d.password})
- location.replace(location.pathname+'?transferred=1')
+ sessionStorage.setItem('isb.transferred','1')
+ location.replace(location.pathname)
  return}
  if(op==='rename'){
  const name=f.dataset.name
