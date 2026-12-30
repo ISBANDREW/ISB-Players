@@ -130,7 +130,8 @@ function access(d,id){
  if(u.name===user.name||u.root)return head+'<div class="card">'+(u.name===user.name?link('password','Manage my account'):'Owner account · Protected')+'</div>'
  const issue='<form data-op="account" data-name="'+name+'" data-rank="'+u.role+'" autocomplete="off">'+pass('Temporary password')+'<p class="muted">The officer must replace it at their next sign-in.</p>'+warning+submit(u.active?'Set temporary password':'Restore account')+'</form>'
  if(!u.active)return head+'<div class="card narrow"><h2>Restore access</h2>'+issue+'</div>'
- return head+'<div class="groups"><form class="card" data-op="role" data-name="'+name+'"><h2>Permissions</h2>'+roleSelect(u.role)+submit('Save role')+'</form><div class="card"><h2>Password</h2><p class="muted">'+(u.pending?'This officer needs a new password before they can use the console.':'Sign this officer out and ask them to change their password at the next login.')+'</p>'+(u.pending?'':'<button data-force="'+name+'">Require password change</button>')+'</div>'+renameForm(u.name)+permissions(u)+'</div><details><summary>Forgotten password</summary>'+issue+'</details><div class="card danger"><h2>Disband account</h2><p class="muted">Ends all sessions and removes access. Existing records and activity stay on file.</p><button class="remove" data-disable="'+name+'">Disband account</button></div>'
+ const transfer=user.root&&!u.pending?'<details><summary>Transfer ownership</summary><form data-op="transfer" data-name="'+name+'" autocomplete="off"><h2>Make '+shown(u.name)+' the owner?</h2><p>Only the new owner can transfer ownership again. Their account will be protected. You will stay a supervisor and your account can be disbanded. Both of you will be signed out.</p><p>The original owner recovery link will stop working. Make sure the new owner knows their password.</p>'+pass('Your current datapad password')+submit('Transfer ownership')+'</form></details>':''
+ return head+'<div class="groups"><form class="card" data-op="role" data-name="'+name+'"><h2>Permissions</h2>'+roleSelect(u.role)+submit('Save role')+'</form><div class="card"><h2>Password</h2><p class="muted">'+(u.pending?'This officer needs a new password before they can use the console.':'Sign this officer out and ask them to change their password at the next login.')+'</p>'+(u.pending?'':'<button data-force="'+name+'">Require password change</button>')+'</div>'+renameForm(u.name)+permissions(u)+'</div><details><summary>Forgotten password</summary>'+issue+'</details>'+transfer+'<div class="card danger"><h2>Disband account</h2><p class="muted">Ends all sessions and removes access. Existing records and activity stay on file.</p><button class="remove" data-disable="'+name+'">Disband account</button></div>'
  }
  return '<div class="spread">'+title('Accounts','Supervisor')+link('access/new-account!','+ New account','button primary')+'</div><p class="muted">Select an officer to manage access. All officers can read records and reschedule reviews.</p><div class="ledger"><div class="line labels"><span>Username</span><span>Role</span><span>Last sign-in</span><span>Status</span></div>'+d.users.map(u=>'<a class="line" href="#access/'+esc(u.name)+'"><span><b>'+shown(u.name)+'</b><small>'+(u.root?'Owner':u.name===user.name?'You':'')+'</small></span><span>'+rankName(u.role)+'</span><span>'+(u.lastLogin?time(u.lastLogin):'Never')+'</span><span>'+badge(u)+'</span><i>›</i></a>').join('')+'</div>'
 }
@@ -186,8 +187,11 @@ async function refreshPad(){
 }
 setInterval(refreshPad,3000)
 document.addEventListener('visibilitychange',refreshPad)
+const reportLink=()=>/^#report\/(loyalty|education)\/([a-f0-9-]{36})$/.exec(location.hash)
 async function route(){
  if(!user||user.mustChange)return
+ const report=reportLink()
+ if(report){course=report[1];history.replaceState(null,'','#record/'+report[2])}
  const ticket=++seq,[page,id]=location.hash.slice(1).split('/')
  let tab=page||'home'
  if(['education','loyalty'].includes(page)){course=page;search='';offset=0;tab='pad'}
@@ -222,8 +226,13 @@ panel.onsubmit=e=>{
  run(async()=>{try{
  if(op==='renew'){
  if(d.password!==d.repeat)throw Error('Passwords do not match.')
- await api(op,{password:d.password});history.replaceState(null,'',location.pathname);start();return}
- if(op==='login'){await api('login',{name:d.callsign,password:d.password});if(!location.hash.startsWith('#access'))history.replaceState(null,'',location.pathname);start();return}
+ await api(op,{password:d.password});if(!reportLink())history.replaceState(null,'',location.pathname);start();return}
+ if(op==='login'){await api('login',{name:d.callsign,password:d.password});if(!reportLink()&&!location.hash.startsWith('#access'))history.replaceState(null,'',location.pathname);start();return}
+ if(op==='transfer'){
+ if(!confirm('Transfer ownership to '+displayName(f.dataset.name)+'? You cannot undo this yourself.'))return
+ await api('transfer',{name:f.dataset.name,password:d.password})
+ location.replace(location.pathname+'?transferred=1')
+ return}
  if(op==='rename'){
  const name=f.dataset.name
  if(!confirm('Change '+displayName(name)+' to '+displayName(d.next.trim().toLowerCase())+'? The old username will stay reserved.'))return
