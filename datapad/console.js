@@ -46,7 +46,7 @@ function start(){
  })
 }
 const courseName=()=>course==='loyalty'?'Imperial Loyalty Check':'Re-education'
-const target=()=>'https://isbandrew.github.io/ISB-Players/'+(course==='loyalty'?'?test=loyalty':'')
+const target=()=>'https://isbandrew.github.io/ISB-Players/?'+(course==='loyalty'?'test=loyalty&':'')+'v=draw1'
 function pulse(){
  if(user&&!user.mustChange)api('pulse').catch(()=>{})
 }
