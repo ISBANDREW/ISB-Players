@@ -59,9 +59,7 @@ function start(){
  ;({user}=await api('me'))
  document.body.classList.toggle('login',!user||!!user.mustChange)
  if(!user){
- const transferred=sessionStorage.getItem('isb.transferred')==='1'
- sessionStorage.removeItem('isb.transferred')
- panel.innerHTML=(transferred?'<p class="good" role="status">Ownership transferred. The new owner’s account is protected.</p>':'')+title('Sign in','ISB console')+'<form id="login" autocomplete="on"><label>Username<input name="callsign" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label><label class="permission"><input type="checkbox" name="remember">Keep me signed in for 7 days</label><small>Only on your own device. Sign out to forget this login.</small>'+warning+submit('Sign in')+'</form>'
+ panel.innerHTML=title('Sign in','ISB console')+'<form id="login" autocomplete="on"><label>Username<input name="callsign" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label><label class="permission"><input type="checkbox" name="remember">Keep me signed in for 7 days</label><small>Only on your own device. Sign out to forget this login.</small>'+warning+submit('Sign in')+'</form>'
  return}
  if(user.mustChange){
  panel.innerHTML=title('New password required','ISB / '+user.name)+'<p>Choose a new password before opening the console.</p><form id="renew" autocomplete="off">'+pass('New password')+pass('Repeat password','repeat')+warning+submit('Save and continue')+'</form><button data-signout>Sign out</button>'
@@ -75,7 +73,7 @@ function start(){
 const courseName=()=>course==='loyalty'?'Imperial Loyalty Check':'Re-education'
 const target=()=>'https://isbandrew.github.io/ISB-Players/?'+(course==='loyalty'?'test=loyalty&':'')+'v=bin2'
 function pulse(){
- if(user&&!user.mustChange)api('pulse').catch(()=>{})
+ if(!transferring&&user&&!user.mustChange)api('pulse').catch(()=>{})
 }
 setInterval(pulse,25000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pulse()})
@@ -157,7 +155,7 @@ function access(d,id){
  if(u.name===user.name||u.root)return head+'<div class="card">'+(u.name===user.name?link('password','Manage my account'):'Owner account · Protected')+'</div>'
  const issue='<form data-op="account" data-name="'+name+'" data-rank="'+u.role+'" autocomplete="off">'+pass('Temporary password')+'<p class="muted">The officer must replace it at their next sign-in.</p>'+warning+submit(u.active?'Set temporary password':'Restore account')+'</form>'
  if(!u.active)return head+'<div class="card narrow"><h2>Restore access</h2>'+issue+'</div>'
- const transfer=user.root&&!u.pending?'<details><summary>Transfer ownership</summary><form data-op="transfer" data-name="'+name+'" autocomplete="off"><p>The new owner’s account will be protected.</p>'+pass('Your current datapad password')+submit('Transfer ownership')+'</form></details>':''
+ const transfer=user.root&&!u.pending?'<details><summary>Transfer ownership</summary><form data-op="transfer" data-name="'+name+'" autocomplete="off"><p>Make '+shown(u.name)+' the owner. Other officers won’t be able to change or remove this account.</p><p class="muted">You’ll have 6 seconds to cancel.</p>'+pass('Your current datapad password')+submit('Transfer ownership')+'</form></details>':''
  return head+'<div class="groups"><form class="card" data-op="role" data-name="'+name+'"><h2>Permissions</h2>'+roleSelect(u.role)+submit('Save role')+'</form><div class="card"><h2>Password</h2><p class="muted">'+(u.pending?'This officer needs a new password before they can use the console.':'Sign this officer out and ask them to change their password at the next login.')+'</p>'+(u.pending?'':'<button data-force="'+name+'">Require password change</button>')+'</div>'+renameForm(u.name)+permissions(u)+'</div><details><summary>Forgotten password</summary>'+issue+'</details>'+transfer+'<div class="card danger"><h2>Disband account</h2><p class="muted">Ends all sessions and removes access. Existing records and activity stay on file.</p><button class="remove" data-disable="'+name+'">Disband account</button></div>'
  }
  return '<div class="spread">'+title('Accounts','Supervisor')+link('access/new-account!','+ New account','button primary')+'</div><p class="muted">Select an officer to manage access. All officers can read records and reschedule reviews.</p><div class="ledger"><div class="line labels"><span>Username</span><span>Role</span><span>Last sign-in</span><span>Status</span></div>'+d.users.map(u=>'<a class="line" href="#access/'+esc(u.name)+'"><span><b>'+shown(u.name)+'</b><small>'+(u.root?'Owner':u.name===user.name?'You':'')+'</small></span><span>'+rankName(u.role)+'</span><span>'+(u.lastLogin?time(u.lastLogin):'Never')+'</span><span>'+badge(u)+'</span><i>›</i></a>').join('')+'</div>'
@@ -245,6 +243,69 @@ async function route(){
  if(ticket===seq){panel.innerHTML=html;window.scrollTo(0,0)}
 }
 async function run(fn){try{await fn()}catch(e){note(e instanceof TypeError?'Unable to reach the datapad. Reload and try again.':e.name==='TimeoutError'?'Connection timed out. Please retry.':e.message)}}
+let transferring=false
+async function handover(name,password){
+ if(transferring)return
+ const dialog=document.createElement('dialog')
+ dialog.className='handover'
+ dialog.setAttribute('aria-labelledby','handoverTitle')
+ dialog.innerHTML='<em>Account protection</em><h2 id="handoverTitle" aria-live="polite"></h2><p></p><progress aria-label="Transfer countdown" max="6000" value="0"></progress><button type="button" autofocus>Cancel</button>'
+ const heading=dialog.querySelector('h2'),detail=dialog.querySelector('p')
+ const bar=dialog.querySelector('progress'),cancel=dialog.querySelector('button')
+ detail.textContent=displayName(name)+' will become the protected owner. Your account will stay active.'
+ document.body.append(dialog)
+ transferring=true
+ try{
+  dialog.showModal()
+  const ready=await new Promise(resolve=>{
+   const started=performance.now()
+   let timer
+   function finish(go){
+    clearTimeout(timer)
+    window.removeEventListener('hashchange',stop)
+    window.removeEventListener('pagehide',stop)
+    document.removeEventListener('visibilitychange',hidden)
+    cancel.onclick=null
+    dialog.oncancel=e=>e.preventDefault()
+    resolve(go)
+   }
+   const stop=()=>finish(false)
+   const hidden=()=>{if(document.hidden)stop()}
+   cancel.onclick=stop
+   dialog.oncancel=e=>{e.preventDefault();stop()}
+   window.addEventListener('hashchange',stop)
+   window.addEventListener('pagehide',stop)
+   document.addEventListener('visibilitychange',hidden)
+   function tick(){
+    const elapsed=performance.now()-started
+    if(document.hidden||!dialog.open)return stop()
+    if(elapsed>=6000)return finish(true)
+    bar.value=elapsed
+    const seconds=Math.ceil((6000-elapsed)/1000)
+    const label='Transferring in '+seconds+(seconds===1?' second':' seconds')
+    if(heading.textContent!==label)heading.textContent=label
+    timer=setTimeout(tick,50)
+   }
+   tick()
+  })
+  if(!ready){note('Transfer cancelled. Ownership hasn’t changed.');return}
+  cancel.hidden=true
+  heading.textContent='Transferring ownership…'
+  detail.textContent=displayName(name)
+  bar.removeAttribute('value')
+  await api('transfer',{name,password})
+  bar.hidden=true
+  heading.textContent='Ownership successfully transferred'
+  heading.className='complete'
+  detail.textContent=displayName(name)+'’s account is now protected.'
+  await new Promise(resolve=>setTimeout(resolve,2000))
+  location.replace(location.pathname)
+ }finally{
+  dialog.close()
+  dialog.remove()
+  transferring=false
+ }
+}
 panel.onsubmit=e=>{
  e.preventDefault()
  const f=e.target,op=f.dataset.op||f.id,d=Object.fromEntries(new FormData(f)),b=f.querySelector('button')
@@ -256,10 +317,8 @@ panel.onsubmit=e=>{
  await api(op,{password:d.password,remember});if(!reportLink())history.replaceState(null,'',location.pathname);start();return}
  if(op==='login'){await api('login',{name:d.callsign,password:d.password,remember:!!d.remember});if(!reportLink()&&!location.hash.startsWith('#access'))history.replaceState(null,'',location.pathname);start();return}
  if(op==='transfer'){
- if(!confirm('Transfer ownership to '+displayName(f.dataset.name)+'?'))return
- await api('transfer',{name:f.dataset.name,password:d.password})
- sessionStorage.setItem('isb.transferred','1')
- location.replace(location.pathname)
+ f.reset()
+ await handover(f.dataset.name,d.password)
  return}
  if(op==='rename'){
  const name=f.dataset.name
