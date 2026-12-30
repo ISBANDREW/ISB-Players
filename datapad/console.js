@@ -46,7 +46,12 @@ function start(){
  })
 }
 const courseName=()=>course==='loyalty'?'Imperial Loyalty Check':'Re-education'
-const target=()=>'https://isbandrew.github.io/ISB-Players/'+'?v=officer2&officer='+encodeURIComponent(user.name)+(course==='loyalty'?'&test=loyalty':'')
+const target=()=>'https://isbandrew.github.io/ISB-Players/'+(course==='loyalty'?'?test=loyalty':'')
+function pulse(){
+ if(user&&!user.mustChange)api('pulse').catch(()=>{})
+}
+setInterval(pulse,25000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pulse()})
 function home(){
  return title('Select a test','Officer datapad')+'<div class="courses">'+[['education','Re-education','Training and follow-up reviews'],['loyalty','Imperial Loyalty Check','Declarations and service records']].map(([id,name,desc],i)=>'<a class="course" href="#'+id+'"><em>0'+(i+1)+' / ISB</em><h2>'+name+'</h2><p>'+desc+'</p><b>Open datapad　→</b></a>').join('')+'</div>'
 }
@@ -80,11 +85,22 @@ function listing(d){
 }
 function editor(d,id){
  revision=d.rev
+ const subjects=[...new Set(d.bank.map(x=>x.title))]
  const heading='<div class="spread">'+title('Questions')+'<button data-op="restoreAll">Restore all defaults</button></div>'
- if(course==='loyalty'&&id===undefined)return heading+d.bank.map(x=>link('bank/'+x.id,x.title+' · '+x.q,'item')).join('')
- if(id===undefined)return heading+d.bank.filter(x=>x.id%5===0).map(x=>'<details><summary>'+esc(x.title)+'</summary>'+d.bank.slice(x.id,x.id+5).map(q=>link('bank/'+q.id,(q.id%5+1)+'. '+q.q,'item')).join('')+'</details>').join('')
+ if(id===undefined){
+  const create='<details><summary>+ Add question</summary><form class="card narrow" data-op="newQuestion">'+
+    '<label>Subject<select name="topic">'+subjects.map((t,i)=>'<option value="'+i+'">'+esc(t)+'</option>').join('')+'</select></label>'+
+    '<label>Question<input name="prompt" required maxlength="500"></label>'+
+    ['Correct answer','Other answer','Other answer (optional)','Other answer (optional)'].map((label,i)=>'<label>'+label+'<input name="answer'+i+'" maxlength="180" '+(i<2?'required':'')+'></label>').join('')+
+    submit('Add question')+'</form></details>'
+  const list=subjects.map(t=>{
+    const group=d.bank.filter(x=>x.title===t)
+    return '<details><summary>'+esc(t)+' · '+group.length+'</summary>'+group.map((x,i)=>link('bank/'+x.id,(i+1)+'. '+x.q,'item')).join('')+'</details>'
+  }).join('')
+  return heading+'<p class="muted">'+d.bank.length+' questions · Five drawn per session</p>'+create+list
+ }
  const x=d.bank[id];if(!x)return link('bank','Choose a question')
- return link('bank','‹ All questions','under')+'<div class="card"><em>'+esc(x.title)+' / '+(x.id%5+1)+'</em><h2>'+esc(x.q)+'</h2>'+x.opts.map((o,j)=>{
+ return link('bank','‹ All questions','under')+'<div class="card"><em>'+esc(x.title)+' / '+(d.bank.filter(y=>y.title===x.title&&y.id<=x.id).length)+'</em><h2>'+esc(x.q)+'</h2>'+x.opts.map((o,j)=>{
  const correct=d.keys[id]===j
  return '<div class="option '+(correct?'correct':'')+'"><span>'+esc(o)+'</span><div>'+(correct?'<strong class="good">✓ Correct</strong>':'<button data-op="change" data-id="'+x.id+'" data-value="'+j+'">Mark correct</button>'+(x.opts.length>2?'<button class="remove" data-op="remove" data-id="'+x.id+'" data-value="'+j+'">Remove</button>':''))+'</div></div>'
  }).join('')+(x.opts.length<8?'<form class="row" id="add" data-id="'+x.id+'"><input aria-label="New answer" required name="text" maxlength="180" placeholder="New answer">'+submit('Add answer')+'</form>':'')+'<small>To remove the correct answer, mark another one correct first. Keep at least two choices.</small><p><button data-op="restore" data-id="'+x.id+'">Restore this question</button></p></div>'
@@ -128,9 +144,13 @@ function pad(d){
   '<form class="reviewForm" data-op="schedule" data-mod="'+(x.modified||0)+'">'+
   (x.person?'<input type="hidden" name="person" value="'+esc(x.person)+'">':'<label>Player<input name="person" required maxlength="90"></label>')+
   '<label>Next review<input type="date" required name="due" min="'+today+'" value="'+dayKey(Math.max(x.due||d.now,d.now))+'"></label>'+
-  submit(x.person?'Save date':'Schedule')+'</form>':'')+
-  (user.rights.delete&&x.person?'<button class="remove" data-delete="'+esc(x.person)+'" data-mod="'+x.modified+'">Delete reminder</button>':'')
- return '<div class="spread">'+title(courseName(),'Officer datapad')+'<a class="button primary" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a></div><div class="card"><h2>Live sessions</h2><div id="live">'+liveList(d)+'</div><small id="fresh">Refreshed '+clock(d.now)+' · Local time</small></div><div class="spread"><h2>Re-evaluations</h2><strong class="pending">'+d.reviews.filter(x=>dayKey(x.due)<=today).length+' due</strong></div><p class="muted">Select a player to view missed questions or change the review date.</p>'+(user.rights.schedule?'<details><summary>+ Schedule a review</summary>'+form({})+'</details>':'')+d.reviews.map(x=>{
+  submit(x.person?(x.due?'Save date':'Reschedule'):'Schedule')+'</form>':'')+
+  (user.rights.delete&&x.person&&x.due?'<button class="remove" data-delete="'+esc(x.person)+'" data-mod="'+x.modified+'">Delete reminder</button>':'')
+ return '<div class="spread">'+title(courseName(),'Officer datapad')+'<a class="button primary" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a></div><div class="card"><h2>Live sessions</h2><div id="live">'+liveList(d)+'</div><small id="fresh">Refreshed '+clock(d.now)+' · Local time</small></div><div class="spread"><h2>Re-evaluations</h2><strong class="pending">'+d.reviews.filter(x=>x.due&&dayKey(x.due)<=today).length+' due</strong></div><p class="muted">Select a player to view missed questions or change the review date.</p>'+(user.rights.schedule?'<details><summary>+ Schedule a review</summary>'+form({})+'</details>':'')+d.reviews.map(x=>{
+ if(!x.due){
+  const actions=user.rights.schedule||user.role==='Reviewer'?form(x)+'<div class="row"><button data-later>Decide later</button><button data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Don’t reschedule</button></div>':''
+  return '<details><summary><span>'+shown(x.person)+'<small>Not scheduled</small></span><strong class="pending">Needs review</strong></summary><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+actions+'</details>'
+ }
  const due=dayKey(x.due),status=due<today?'Overdue':due===today?'Due today':due<=dayKey(d.now+7*86400000)?'Due soon':'Scheduled'
  return '<details><summary><span>'+shown(x.person)+'<small>'+pretty(x.due)+'</small></span><strong class="'+(due<=today?'bad':status==='Due soon'?'pending':'good')+'">'+status+'</strong></summary><small>Last submission · '+(x.lastTest?time(x.lastTest):'Manually scheduled')+'</small><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+form(x)+'</details>'
  }).join('')
@@ -205,6 +225,11 @@ panel.onsubmit=e=>{
  if(name===user.name){start();return}
  history.replaceState(null,'','#access/'+result.name)
  await route();note('Username updated.');return}
+ if(op==='newQuestion'){
+ const answers=[d.answer0,d.answer1,d.answer2,d.answer3].map(x=>x.trim())
+ if(!answers[0]||!answers[1])throw Error('Enter a correct answer and another choice.')
+ await api(op,{topic:Number(d.topic),q:d.prompt,answers:answers.filter(Boolean),correct:0,rev:revision})
+ await route();note('Question added.');return}
  if(op==='schedule'){
  const modified=Number(f.dataset.mod)
  await api('schedule',{person:d.person.trim(),due:Date.parse(d.due+'T12:00:00'),modified,create:!modified})
@@ -223,7 +248,11 @@ panel.onsubmit=e=>{
 panel.onclick=e=>{
  const el=e.target.closest('button');if(!el)return
  run(async()=>{
- if(el.dataset.delete){
+ if(el.hasAttribute('data-later')){el.closest('details').open=false;return}
+ if(el.dataset.dismiss){
+ if(!confirm('Close this follow-up without scheduling? The report stays on file.'))return
+ await api('dismiss',{person:el.dataset.dismiss,modified:Number(el.dataset.mod)})}
+ else if(el.dataset.delete){
  if(!confirm('Delete the reminder for '+displayName(el.dataset.delete)+'? Their report stays on file.'))return
  await api('unschedule',{person:el.dataset.delete,modified:Number(el.dataset.mod)})}
  else if(el.hasAttribute('data-reset')){search='';offset=0}
@@ -235,7 +264,7 @@ panel.onclick=e=>{
  await api(el.dataset.force?'force':'disable',{name})
  }
  else if(el.dataset.op){
- if(el.dataset.op==='restoreAll'&&!confirm('Restore all default answers and correct choices for '+courseName()+'? Saved reports and the other test will stay as they are.'))return
+ if(el.dataset.op==='restoreAll'&&!confirm('Remove custom questions and restore all default answers for '+courseName()+'? Saved reports and the other test will stay as they are.'))return
  if(el.dataset.op==='restore'&&!confirm('Restore the original answers and correct choice for this question?'))return
  if(el.dataset.op==='remove'&&!confirm('Remove this answer from future sessions?'))return
  el.disabled=true
@@ -254,3 +283,4 @@ window.addEventListener('pagehide',()=>{
  if(session)api('logout').catch(()=>{})
  session=''
 })
+
