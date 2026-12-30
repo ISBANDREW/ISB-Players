@@ -164,7 +164,7 @@ function reviewAnswers(){
  const declaration=s.declaration
  const pick=(name,q,options,selected)=>'<fieldset><legend>'+esc(q)+'</legend><div class="options">'+options.map((o,i)=>'<label class="choice"><input type="radio" name="'+name+'" value="'+i+'" required '+(i===selected?'checked':'')+'><span>'+esc(o)+'</span></label>').join('')+'</div></fieldset>'
  const written=s.writtenOrder||[0,1,2,3,4,5]
- const intro=loyal?pick('oath',declaration.question,declaration.oath,s.oath)+written.map(i=>'<label>'+esc(declaration.written[i])+'<textarea name="reply'+i+'" required maxlength="2000">'+esc(s.written[i])+'</textarea></label>').join(''):''
+ const intro=loyal?written.map(i=>'<label>'+esc(declaration.written[i])+'<textarea name="reply'+i+'" required maxlength="2000">'+esc(s.written[i])+'</textarea></label>').join(''):''
  const choices=s.responses.map((a,i)=>{
   const item=displayed(list,i)
   return pick('choice'+i,item.q,item.options,a)
@@ -179,7 +179,6 @@ function reviewAnswers(){
    const missing=replies.findIndex(v=>!v)
    if(missing!==-1){const field=form.elements['reply'+missing];field.value='';field.reportValidity();return}
    s.written=replies
-   s.oath=Number(answers.get('oath'))
   }
   s.responses=s.responses.map((_,i)=>Number(answers.get('choice'+i)))
   move('review')

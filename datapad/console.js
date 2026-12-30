@@ -81,7 +81,7 @@ function home(){
  return title('Select a test','Officer datapad')+'<div class="courses">'+[['loyalty','Imperial Loyalty Check','Declarations and service records'],['education','Re-education','Training and follow-up reviews']].map(([id,name,desc],i)=>'<a class="course" href="#'+id+'"><em>0'+(i+1)+' / ISB</em><h2>'+name+'</h2><p>'+desc+'</p><b>Open datapad　→</b></a>').join('')+'</div>'
 }
 function menu(){
- nav.innerHTML=Object.entries({home:'Home',...(course?{pad:'Datapad',records:'Records',...(user.role==='Supervisor'?{bin:'Bin'}:{}),...(user.rights.edit?{bank:'Questions'}:{})}:{}),...(user.role==='Supervisor'?{access:'Accounts'}:{}),...(user.rights.activity?{history:'Activity'}:{}),password:'My account'}).map(([k,v])=>link(k,v,'tab')).join('')
+ nav.innerHTML=Object.entries({home:'Home',...(course?{pad:'Datapad',records:'Records',...(user.role==='Supervisor'?{bin:'Bin'}:{}),...(user.rights.edit?{bank:'Questions'}:{})}:{}),...(user.role==='Supervisor'?{access:'Accounts'}:{}),...(user.role==='Supervisor'?{history:'Activity'}:{}),password:'My account'}).map(([k,v])=>link(k,v,'tab')).join('')
 }
 function renameForm(name){
  const self=name===user.name
@@ -91,7 +91,7 @@ function renameForm(name){
 function permissions(u){
  if(u.role==='Supervisor')return '<p>Supervisors have full access.</p>'
  const rights=JSON.parse(u.rights||'{}')
- return '<form data-op="rights" class="card" data-name="'+esc(u.name)+'"><h2>Custom access</h2><p class="muted">Viewers can always move existing review dates. Changing roles resets these choices.</p>'+Object.entries({schedule:'Create reviews',delete:'Delete reminders',edit:'View and change answer keys',activity:'View activity history'}).map(([k,label])=>'<label class="permission"><input type="checkbox" name="'+k+'" '+((rights[k]??(u.role==='Command'))?'checked':'')+'>'+label+'</label>').join('')+submit('Save permissions')+'</form>'
+ return '<form data-op="rights" class="card" data-name="'+esc(u.name)+'"><h2>Custom access</h2><p class="muted">Viewers can always move existing review dates. Changing roles resets these choices.</p>'+Object.entries({schedule:'Create reviews',delete:'Unschedule reviews and delete manual reminders',edit:'View and change answer keys'}).map(([k,label])=>'<label class="permission"><input type="checkbox" name="'+k+'" '+((rights[k]??(u.role==='Command'))?'checked':'')+'>'+label+'</label>').join('')+submit('Save permissions')+'</form>'
 }
 function missedEntry(e){return e.text===undefined&&(e.miss??(e.answer!==e.correct))}
 function resultLabel(r,missed){
@@ -108,34 +108,34 @@ function listing(d){
  return '<a class="line" href="#record/'+esc(r.id)+'"><span><b>'+shown(r.person)+'</b><small>'+esc(r.branch)+' · '+esc(r.ref)+'</small></span><span>'+shown(r.officer)+'</span><span>'+time(r.ts)+'</span><span>'+resultLabel(r,missed)+'</span><i>›</i></a>'
  }).join('')+'</div>':'<div class="card">'+(search?'No matching records.':'No records yet.')+'</div>')+'<div class="row">'+(offset?'<button data-page="-20">Previous</button>':'')+(d.length>20?'<button data-page="20">Next</button>':'')+'</div>'
 }
-function answerField(value='',correct=false,oath=false){
- return '<div class="answerField">'+(oath?'':'<label class="pick"><input type="radio" name="key" required '+(correct?'checked':'')+'> Correct</label>')+
+function answerField(value='',correct=false){
+ return '<div class="answerField">'+('<label class="pick"><input type="radio" name="key" required '+(correct?'checked':'')+'> Correct</label>')+
  '<textarea rows="2" aria-label="Answer text" name="choice" maxlength="180" placeholder="Answer">'+esc(value)+'</textarea>'+
- (oath?'':'<button type="button" class="remove" data-cut>Remove</button>')+'</div>'
+ '<button type="button" class="remove" data-cut>Remove</button>'+'</div>'
 }
 function editor(d,id,inline=false){
  revision=d.rev
  const subjects=[...new Set(d.bank.map(x=>x.title))]
- const fixed=d.declaration?[{id:'oath',title:'Oath',q:d.declaration.question,opts:d.declaration.oath},...d.declaration.written.map((q,i)=>({id:'written'+i,title:'Written responses',q,opts:[]}))]:[]
+ const fixed=d.declaration?d.declaration.written.map((q,i)=>({id:'written'+i,title:'Written responses',q,opts:[]})):[]
  const rows=[...d.bank,...fixed]
  const group=(name,items)=>'<details class="qGroup"><summary>'+esc(name)+'</summary>'+items.map(x=>editor(d,String(x.id),true)).join('')+'</details>'
  if(id===undefined){
   return '<div class="spread">'+title('Questions')+link('bank/new','Add question','button primary')+'</div>'+
    '<datalist id="subjects">'+subjects.map(t=>'<option value="'+esc(t)+'"></option>').join('')+'</datalist>'+
    subjects.map(t=>group(t,d.bank.filter(x=>x.title===t))).join('')+
-   (fixed.length?'<h2>Officer review</h2>'+group('Oath',fixed.slice(0,1))+group('Written responses',fixed.slice(1)):'')+
+   (fixed.length?'<h2>Officer review</h2>'+group('Written responses',fixed):'')+
    '<div class="row"><button data-op="restoreAll">Restore all defaults</button></div>'
  }
  const fresh=id==='new',x=fresh?{title:'',q:'',opts:['','','','']}:rows.find(q=>String(q.id)===id)
  const back=inline?'':link('bank','‹ All questions','under')
  if(!x)return back
- const graded=fresh||typeof x.id==='number',oath=id==='oath'
+ const graded=fresh||typeof x.id==='number'
  return back+'<form class="card questionForm" data-op="'+(fresh?'newQuestion':'editQuestion')+'" data-id="'+esc(id)+'">'+
  (inline?'':title(fresh?'Add question':'Edit question',fresh?courseName():x.title))+
  '<label>Question<textarea name="prompt" required maxlength="500" rows="3">'+esc(x.q)+'</textarea></label>'+
  (graded?'<label>Subject<input name="subject" list="subjects" value="'+esc(x.title)+'" placeholder="General" maxlength="60"></label>'+(inline?'':'<datalist id="subjects">'+subjects.map(t=>'<option value="'+esc(t)+'"></option>').join('')+'</datalist>'):'')+
  (x.opts.length?'<h3>Answers</h3>'+(graded?'<p class="muted">Choose the correct answer. Leave unused choices blank.</p>':'')+
- '<div class="choices">'+x.opts.map((o,i)=>answerField(o,(fresh?0:d.keys[id])===i,oath)).join('')+'</div>'+
+ '<div class="choices">'+x.opts.map((o,i)=>answerField(o,(fresh?0:d.keys[id])===i)).join('')+'</div>'+
  (graded?'<button type="button" data-more '+(x.opts.length>=8?'hidden':'')+'>+ Add answer</button>':''):'')+
  '<div class="row">'+submit(fresh?'Add question':'Save changes')+(inline?'<span class="good" role="status"></span>':link('bank','Cancel','under'))+'</div></form>'+
  (fresh?'':'<button data-op="restore" data-id="'+esc(id)+'">Restore this question</button>')
@@ -161,8 +161,8 @@ function questionData(f){
 const rankName=r=>r==='Reviewer'?'Viewer':r
 const rankNotes={
  Reviewer:'View live progress and records. Reschedule reviews and dismiss your own recommendations. No deletion, answer editing or account access.',
- Command:'Dismiss any recommendation and move records to the bin. Viewer access, plus creating and deleting reminders, editing answer choices and checking activity. No account management.',
- Supervisor:'Full command access, plus managing accounts, permissions and password resets. Only supervisors can open the bin, restore records or permanently delete them.'
+ Command:'Dismiss any recommendation and move records to the bin. Viewer access, plus managing reminders and editing questions. No account management.',
+ Supervisor:'Full command access, plus viewing activity and managing accounts, permissions and password resets. Only supervisors can open the bin, restore records or permanently delete them.'
 }
 const roleSelect=role=>'<label>Access level<select name="role">'+roles.map(r=>'<option value="'+r+'" '+(r===role?'selected':'')+'>'+rankName(r)+'</option>').join('')+'</select></label><p class="ranknote" aria-live="polite">'+rankNotes[role]+'</p>'
 panel.addEventListener('change',e=>{
@@ -198,8 +198,8 @@ function pad(d){
   '<form class="reviewForm" data-op="schedule" data-mod="'+(x.modified||0)+'">'+
   (x.person?'<input type="hidden" name="person" value="'+esc(x.person)+'">':'<label>Player<input name="person" required maxlength="90"></label>')+
   '<label>Next review<input type="date" required name="due" min="'+today+'" value="'+dayKey(Math.max(x.due||d.now,d.now))+'"></label>'+
-  submit(x.person?(x.due?'Save date':'Reschedule'):'Schedule')+'</form>':'')+
-  (user.rights.delete&&x.person&&x.due?'<button class="remove" data-delete="'+esc(x.person)+'" data-mod="'+x.modified+'">Delete reminder</button>':'')
+  submit(x.person?(x.due?'Save date':'Schedule review'):'Schedule')+'</form>':'')+
+  (user.rights.delete&&x.person&&x.due?'<button class="remove" data-delete="'+esc(x.person)+'" data-mod="'+x.modified+'" data-linked="'+(x.lastTest?'yes':'no')+'">'+(x.lastTest?'Unschedule':'Delete reminder')+'</button>':'')
  return '<div class="spread">'+title(courseName(),'Officer datapad')+'<a class="button primary" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a></div><div class="card"><h2>Live sessions</h2><div id="live">'+liveList(d)+'</div><small id="fresh">Refreshed '+clock(d.now)+' · Local time</small></div><div class="spread"><h2>Re-evaluations</h2><strong class="pending">'+d.reviews.filter(x=>x.due&&dayKey(x.due)<=today).length+' due</strong></div><p class="muted">Select a player to view missed questions or change the review date.</p>'+(user.rights.schedule?'<details><summary>+ Schedule a review</summary>'+form({})+'</details>':'')+d.reviews.map(x=>{
  if(!x.due){
   const actions=form(x)+'<div class="row"><button data-later>Decide later</button>'+(x.canDismiss?'<button data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Dismiss</button>':'')+'</div>'
@@ -263,7 +263,7 @@ async function route(){
  else if(tab==='record')html=record(await api('record',{id}))
  else if(tab==='bank')html=editor(await api('bank'),id)
  else if(tab==='access')html=access(await api('admin'),id)
- else if(tab==='history')html=title('Activity')+(await api('history')).map(e=>'<div class="item"><span>'+esc(e.event)+'<small>'+shown(e.actor)+' · '+time(e.ts)+'</small></span></div>').join('')
+ else if(tab==='history'&&user.role==='Supervisor')html=title('Activity')+(await api('history')).map(e=>'<div class="item"><span>'+esc(e.event)+'<small>'+shown(e.actor)+' · '+time(e.ts)+'</small></span></div>').join('')
  else if(tab==='password')html=title('My account',displayName(user.name))+renameForm(user.name)+'<form class="card" id="password" autocomplete="off"><h2>Change password</h2>'+pass('Current console password','current')+pass('New console password')+warning+submit('Change password')+'</form>'
  else html=link('records','Open records')
  if(ticket===seq){panel.innerHTML=html;window.scrollTo(0,0)}
@@ -395,7 +395,7 @@ panel.onsubmit=e=>{
  if(op==='search'){search=d.query;offset=0;return route()}
  if(op==='create'){await api('account',{name:d.callsign,password:d.password,role:d.role,create:true});history.replaceState(null,'','#access')}
  else if(op==='account')await api('account',{name:f.dataset.name,password:d.password,role:f.dataset.rank})
- else if(op==='rights')await api('rights',{name:f.dataset.name,schedule:!!d.schedule,delete:!!d.delete,activity:!!d.activity,edit:!!d.edit})
+ else if(op==='rights')await api('rights',{name:f.dataset.name,schedule:!!d.schedule,delete:!!d.delete,edit:!!d.edit})
  else if(op==='role')await api('role',{name:f.dataset.name,role:d.role})
  else if(op==='change')await api(op,{id:+f.dataset.id,value:+d.answer})
  else if(op==='add')await api(op,{id:+f.dataset.id,text:d.text,rev:revision})
@@ -433,8 +433,14 @@ panel.onclick=e=>{
  if(!confirm('Dismiss this recommendation? The report stays on file.'))return
  await api('dismiss',{person:el.dataset.dismiss,modified:Number(el.dataset.mod)})}
  else if(el.dataset.delete){
- if(!confirm('Delete the reminder for '+displayName(el.dataset.delete)+'? Their report stays on file.'))return
- await api('unschedule',{person:el.dataset.delete,modified:Number(el.dataset.mod)})}
+ if(el.disabled)return
+ const linked=el.dataset.linked==='yes'
+ if(!linked&&!confirm('Delete the reminder for '+displayName(el.dataset.delete)+'?'))return
+ el.disabled=true
+ try{
+  await api('unschedule',{person:el.dataset.delete,modified:Number(el.dataset.mod)})
+ }finally{el.disabled=false}
+ }
  else if(el.hasAttribute('data-reset')){search='';offset=0}
  else if(el.dataset.page)offset=Math.max(0,offset+Number(el.dataset.page))
  else if(el.hasAttribute('data-signout'))return $('#logout').click()
