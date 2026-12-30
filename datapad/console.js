@@ -59,7 +59,7 @@ function start(){
  ;({user}=await api('me'))
  document.body.classList.toggle('login',!user||!!user.mustChange)
  if(!user){
- panel.innerHTML=title('Sign in','ISB console')+'<form id="login" autocomplete="on"><label>Username<input name="callsign" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label><label class="permission"><input type="checkbox" name="remember">Keep me signed in for 7 days</label><small>Only on your own device. Sign out to forget this login.</small>'+warning+submit('Sign in')+'</form>'
+ panel.innerHTML=title('Sign in','ISB console')+'<form id="login" autocomplete="on"><label>Username<input name="callsign" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label><label class="permission"><input type="checkbox" name="remember">Keep me signed in for 7 days</label>'+warning+submit('Sign in')+'</form>'
  return}
  if(user.mustChange){
  panel.innerHTML=title('New password required','ISB / '+user.name)+'<p>Choose a new password before opening the console.</p><form id="renew" autocomplete="off">'+pass('New password')+pass('Repeat password','repeat')+warning+submit('Save and continue')+'</form><button data-signout>Sign out</button>'
