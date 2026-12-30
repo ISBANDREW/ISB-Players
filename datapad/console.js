@@ -1,7 +1,25 @@
 'use strict'
 if(window.top!==window.self)throw Error('Open the datapad directly.')
-const tabKey=crypto.randomUUID()
-let session=''
+const deviceKey='isb.datapad.saved.v1'
+function savedLogin(){
+ try{
+  const d=JSON.parse(localStorage.getItem(deviceKey))
+  if(d&&/^[a-f0-9-]{36}$/.test(d.tab)&&/^[a-f0-9-]{72}$/.test(d.session))return d
+ }catch{}
+}
+const saved=savedLogin()
+const tabKey=saved?.tab||crypto.randomUUID()
+let session=saved?.session||'',remember=!!saved
+function forget(){
+ if(session&&savedLogin()?.session===session)localStorage.removeItem(deviceKey)
+ session=''
+ remember=false
+}
+window.addEventListener('storage',e=>{
+ if(remember&&session&&(!e.key||e.key===deviceKey)&&savedLogin()?.session!==session){
+  session='';location.reload()
+ }
+})
 const $=s=>document.querySelector(s),panel=$('section'),notice=$('[role=alert]'),nav=$('nav')
 let course='',user,revision,seq=0,search='',offset=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
@@ -24,9 +42,16 @@ async function api(op,data={}){
   body:JSON.stringify({op,session,tab:tabKey,data:{...data,course}})
  })
  const d=await r.json()
- if(!r.ok){if(d.error==='Sign in again.')location.reload();throw Error(d.error||'Please try again.')}
- if(op==='login'||op==='renew')session=d.session
- if(op==='logout')session=''
+ if(!r.ok){if(d.error==='Sign in again.'){forget();location.reload()};throw Error(d.error||'Please try again.')}
+ if(op==='login'||op==='renew'){
+  session=d.session
+  remember=data.remember===true
+  if(remember){
+   try{localStorage.setItem(deviceKey,JSON.stringify({tab:tabKey,session}))}
+   catch{remember=false;alert('Your browser could not save this sign-in. You can still use this tab.')}
+  }
+ }
+ if(op==='logout'||op==='transfer'||(op==='me'&&!d.user))forget()
  return d
 }
 function start(){
@@ -36,7 +61,7 @@ function start(){
  if(!user){
  const transferred=sessionStorage.getItem('isb.transferred')==='1'
  sessionStorage.removeItem('isb.transferred')
- panel.innerHTML=(transferred?'<p class="good" role="status">Ownership transferred. The new owner’s account is protected.</p>':'')+title('Sign in','ISB console')+'<form autocomplete="off" id="login">'+callsign+pass()+warning+submit('Sign in')+'</form>'
+ panel.innerHTML=(transferred?'<p class="good" role="status">Ownership transferred. The new owner’s account is protected.</p>':'')+title('Sign in','ISB console')+'<form id="login" autocomplete="on"><label>Username<input name="callsign" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label><label class="permission"><input type="checkbox" name="remember">Keep me signed in for 7 days</label><small>Only on your own device. Sign out to forget this login.</small>'+warning+submit('Sign in')+'</form>'
  return}
  if(user.mustChange){
  panel.innerHTML=title('New password required','ISB / '+user.name)+'<p>Choose a new password before opening the console.</p><form id="renew" autocomplete="off">'+pass('New password')+pass('Repeat password','repeat')+warning+submit('Save and continue')+'</form><button data-signout>Sign out</button>'
@@ -228,8 +253,8 @@ panel.onsubmit=e=>{
  run(async()=>{try{
  if(op==='renew'){
  if(d.password!==d.repeat)throw Error('Passwords do not match.')
- await api(op,{password:d.password});if(!reportLink())history.replaceState(null,'',location.pathname);start();return}
- if(op==='login'){await api('login',{name:d.callsign,password:d.password});if(!reportLink()&&!location.hash.startsWith('#access'))history.replaceState(null,'',location.pathname);start();return}
+ await api(op,{password:d.password,remember});if(!reportLink())history.replaceState(null,'',location.pathname);start();return}
+ if(op==='login'){await api('login',{name:d.callsign,password:d.password,remember:!!d.remember});if(!reportLink()&&!location.hash.startsWith('#access'))history.replaceState(null,'',location.pathname);start();return}
  if(op==='transfer'){
  if(!confirm('Transfer ownership to '+displayName(f.dataset.name)+'?'))return
  await api('transfer',{name:f.dataset.name,password:d.password})
@@ -301,12 +326,12 @@ panel.onclick=e=>{
  if(el.dataset.op?.startsWith('restore'))note('Default answers restored.')
  })
 }
-$('#logout').onclick=()=>run(async()=>{await api('logout');history.replaceState(null,'',location.pathname);location.reload()})
+$('#logout').onclick=()=>run(async()=>{try{await api('logout')}finally{forget();history.replaceState(null,'',location.pathname);location.reload()}})
 window.onhashchange=()=>{if(user&&!user.mustChange)run(route)}
 window.onpageshow=e=>{if(e.persisted)location.reload()}
 start()
 window.addEventListener('pagehide',()=>{
- if(session)api('logout').catch(()=>{})
+ if(session&&!remember)api('logout').catch(()=>{})
  session=''
 })
 
