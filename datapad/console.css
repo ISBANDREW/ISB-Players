@@ -47,3 +47,10 @@ body.login input{height:48px}body.login button{min-height:48px}
 input[name="callsign"],input[name="next"],input[name="person"]{text-transform:capitalize}
 .groups > .card{min-width:0}
 .groups .permission{width:auto}
+dialog.handover{box-sizing:border-box;margin:auto;width:min(430px,92vw);color:#f4f5f7;background:#15191f;border:1px solid #464e59;border-radius:9px;padding:28px;box-shadow:0 18px 65px #0008}
+.handover::backdrop{background:#05080de0}
+.handover h2{margin:12px 0;font-size:1.45rem}
+.handover p{color:#c8ced7;line-height:1.5;overflow-wrap:anywhere}
+.handover progress{width:100%;height:10px;accent-color:#ef6258;margin:4px 0 18px}
+.handover button{width:100%}
+.handover .complete{color:#92e2bc}
