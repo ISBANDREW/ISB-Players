@@ -67,3 +67,19 @@ dialog.handover{margin:auto;width:min(420px,91vw);color:#f4f5f7;background:linea
 .handover button{width:100%;background:#282e37;border:1px solid #56606c;color:#fff;font-weight:600}
 .handover button:hover{background:#343c47}
 .handover .complete{color:#92e2bc}
+
+.qGroup summary{overflow-wrap:anywhere}
+.qGroup .questionForm{border:0;border-top:1px solid #424955;border-radius:0;padding:22px 0 0;box-shadow:none}
+.qGroup .questionForm h3{margin-bottom:6px}
+.qGroup .questionForm .remove{margin:0}
+.qGroup .questionForm .row{margin-bottom:0}
+.qGroup [data-op="restore"]{font-size:14px;color:#c5cbd4;margin-bottom:10px}
+.questionForm textarea{display:block;width:100%;margin-top:7px;resize:vertical;font:400 16px/1.45 system-ui;background:#0f1216;border:1px solid #414751;border-radius:5px;color:#f4f4f5;padding:10px 12px}
+.questionForm textarea:focus-visible{outline:2px solid #ff8479;outline-offset:2px}
+.answerField{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;margin:12px 0;padding:12px;border-radius:6px;background:#11151a;border:1px solid #343b45}
+.answerField:has(:checked){border-color:#407961;background:#14251f}
+.answerField .pick{display:flex;gap:8px;align-items:center;margin:0;cursor:pointer}
+.answerField .pick input{width:18px;height:18px;margin:0;accent-color:#49a67a}
+.answerField textarea{margin:0}
+.answerField textarea:only-child{grid-column:1/-1}
+@media(max-width:760px){.answerField{grid-template-columns:1fr auto}.answerField textarea{grid-column:1/-1;grid-row:1}}

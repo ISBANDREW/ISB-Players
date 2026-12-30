@@ -104,7 +104,7 @@ document.addEventListener('visibilitychange',syncOfficers)
 function render(){
  clearInterval(timer)
  main.className=''
- clearButton.hidden=s.stage==='closing'
+ clearButton.hidden=s.stage==='closing'||s.stage==='done'
  if(s.stage==='intake'){
  screen('Service identification','Personnel record',`<form id="person"><label>In-game name<input required name="name" maxlength="90" autocomplete="off" value="${esc(s.name)}"></label>${loyal?'<label>Rank and regiment or unit<input required name="unit" maxlength="90" value="'+esc(s.unit)+'"></label>':''}<label>Supervising ISB officer<select name="officer" autocomplete="off" required><option value="">Choose an officer</option></select></label><small class="note"></small><button type="button" id="refresh">Refresh officers</button><fieldset><legend>Branch of service</legend><div class="branches">${branches.map(b=>'<label class="choice"><input type="radio" required name="branch" value="'+b+'" '+(s.branch===b?'checked':'')+'>'+b+'</label>').join('')}</div></fieldset><div class="actions"><button class="primary">Continue</button></div></form>`)
  const form=panel.querySelector('form')
@@ -156,14 +156,43 @@ function render(){
  function update(){const wait=Math.ceil((s.until-Date.now())/1000);b.disabled=wait>0||s.selected==null;b.textContent=wait>0?label+' ('+wait+'s)':label;if(wait<=0)clearInterval(timer)}
  timer=setInterval(update,200);update();return
  }
- if(s.stage==='review')return screen('Final submission','Ready to upload?', '<p>'+esc(s.name)+' · '+esc(s.branch)+'</p><p>ISB officer · '+esc(officerLabel(s.officer))+'</p><p>'+(loyal?'Six written responses and five selections':s.responses.length+' responses')+' recorded. Your supervising officer will advise you of the outcome.</p><small class="note">Your responses will be filed with ISB for officer review.</small><div class="actions">'+btn('finish','Upload session','','primary')+'</div>',90)
+ if(s.stage==='review')return screen('Final submission','Ready to upload?', '<p>'+esc(s.name)+' · '+esc(s.branch)+'</p><p>ISB officer · '+esc(officerLabel(s.officer))+'</p><p>'+(loyal?'Six written responses and five selections':s.responses.length+' responses')+' recorded. Your supervising officer will advise you of the outcome.</p><small class="note">Your responses will be filed with ISB for officer review.</small><div class="actions">'+btn('reviewAnswers','Review answers')+btn('finish','Upload session','','primary')+'</div>',90)
  finish()
+}
+function reviewAnswers(){
+ const list=questions()
+ const declaration=s.declaration
+ const pick=(name,q,options,selected)=>'<fieldset><legend>'+esc(q)+'</legend><div class="options">'+options.map((o,i)=>'<label class="choice"><input type="radio" name="'+name+'" value="'+i+'" required '+(i===selected?'checked':'')+'><span>'+esc(o)+'</span></label>').join('')+'</div></fieldset>'
+ const written=s.writtenOrder||[0,1,2,3,4,5]
+ const intro=loyal?pick('oath',declaration.question,declaration.oath,s.oath)+written.map(i=>'<label>'+esc(declaration.written[i])+'<textarea name="reply'+i+'" required maxlength="2000">'+esc(s.written[i])+'</textarea></label>').join(''):''
+ const choices=s.responses.map((a,i)=>{
+  const item=displayed(list,i)
+  return pick('choice'+i,item.q,item.options,a)
+ }).join('')
+ screen('Final review','Review answers','<form id="responses">'+intro+choices+'<div class="actions">'+btn('cancelReview','Cancel')+'<button type="submit" class="primary">Save changes</button></div></form>',90)
+ const form=panel.querySelector('#responses')
+ form.onsubmit=e=>{
+  e.preventDefault()
+  const answers=new FormData(form)
+  if(loyal){
+   const replies=s.written.map((_,i)=>String(answers.get('reply'+i)||'').trim())
+   const missing=replies.findIndex(v=>!v)
+   if(missing!==-1){const field=form.elements['reply'+missing];field.value='';field.reportValidity();return}
+   s.written=replies
+   s.oath=Number(answers.get('oath'))
+  }
+  s.responses=s.responses.map((_,i)=>Number(answers.get('choice'+i)))
+  move('review')
+  panel.querySelector('h2').textContent='Changes saved. Ready to upload?'
+ }
+ window.scrollTo(0,0)
+ panel.querySelector('h2')?.focus({preventScroll:true})
 }
 function finish(){
  main.className='transmitting'
  const done=s.stage==='done'
  panel.innerHTML=`<div class="transmission"><div class="meta"><span>${loyal?'Imperial Loyalty Check':'ISB Re-education'}</span><span>${s.ref?'Ref '+esc(s.ref):'Local session'}</span></div>${done?
- '<div class="receipt" role="status"><div class="seal"><img src="./favicon.svg" alt=""></div><div class="filed">Session complete</div><h2 tabindex="-1">Glory to the Empire.</h2><p>Thank you for completing '+(loyal?'the loyalty check':'re-education')+'. We’ll get back to you.</p><div class="actions"><button class="primary" data-act="new">New session</button></div></div>':
+ '<div class="receipt" role="status"><div class="seal"><img src="./favicon.svg" alt=""></div><div class="filed">Session complete</div><h2 tabindex="-1">Glory to the Empire.</h2><p>Thank you for completing '+(loyal?'the loyalty check':'re-education')+'. We’ll get back to you.</p></div>':
  '<div class="sending"><div class="readout"><h2 tabindex="-1">Uploading data</h2><div class="amount"><b>0</b><span>%</span></div></div><div class="uplink"><div></div></div><p role="status">Compiling responses…</p></div>'}</div>`
  if(done)return
  let filed=false
@@ -220,8 +249,10 @@ function act(action,v){
  s.responses.push(s.selected);s.selected=null
  if(s.responses.length===questions().length)return move('review')
  return ask()
- case 'finish':return move('closing')
- case 'new':s=fresh();return move('intake')
+ case 'reviewAnswers':if(s.stage==='review')return reviewAnswers();return
+ case 'cancelReview':return move('review',false)
+ case 'finish':if(s.stage==='review')return move('closing');return
+
  }
 }
 panel.onclick=e=>{const b=e.target.closest('button[data-act]');if(b&&e.detail<2)act(b.dataset.act,Number(b.dataset.v))}

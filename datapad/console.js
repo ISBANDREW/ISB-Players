@@ -100,7 +100,7 @@ function resultLabel(r,missed){
 }
 function record(r){
  const entries=JSON.parse(r.entries),miss=entries.filter(missedEntry).length
- return '<div class="spread">'+link('records','‹ All records','under')+(['Supervisor','Command'].includes(user.role)?'<button class="remove" data-file="trash" data-id="'+esc(r.id)+'">Move to bin</button>':'')+'</div>'+'<div class="card">'+title(displayName(r.person),r.branch+' / '+r.ref)+'<p>ISB officer · '+shown(r.officer)+'<small>'+time(r.ts)+'</small></p>'+resultLabel(r,miss)+(r.status==='PASS'||r.status==='FAIL'?'<small>Imported loyalty record</small>':course==='loyalty'?'<small>Written responses require officer review.</small>':'')+'</div>'+entries.sort((a,b)=>Number(missedEntry(b))-Number(missedEntry(a))).map(e=>'<div class="card"><em>'+esc(e.title)+'</em><h3>'+esc(e.q)+'</h3>'+(e.text!==undefined?'<p class="statement">'+esc(e.text)+'</p>':'<p class="'+(missedEntry(e)?'bad':'good')+'">'+(missedEntry(e)?'✕ ':'✓ ')+esc(e.selected??e.opts[e.answer])+'</p>'+(missedEntry(e)&&e.opts?'<p>Expected · '+esc(e.opts[e.correct])+'</p>':'')+(user.rights.edit?link('bank/'+e.id,'Manage answers','under'):''))+'</div>').join('')
+ return '<div class="spread">'+link('records','‹ All records','under')+(['Supervisor','Command'].includes(user.role)?'<button class="remove" data-file="trash" data-id="'+esc(r.id)+'">Move to bin</button>':'')+'</div>'+'<div class="card">'+title(displayName(r.person),r.branch+' / '+r.ref)+'<p>ISB officer · '+shown(r.officer)+'<small>'+time(r.ts)+'</small></p>'+resultLabel(r,miss)+(r.status==='PASS'||r.status==='FAIL'?'<small>Imported loyalty record</small>':course==='loyalty'?'<small>Written responses require officer review.</small>':'')+'</div>'+entries.sort((a,b)=>Number(missedEntry(b))-Number(missedEntry(a))).map(e=>'<div class="card"><em>'+esc(e.title)+'</em><h3>'+esc(e.q)+'</h3>'+(e.text!==undefined?'<p class="statement">'+esc(e.text)+'</p>':'<p class="'+(missedEntry(e)?'bad':'good')+'">'+(missedEntry(e)?'✕ ':'✓ ')+esc(e.selected??e.opts[e.answer])+'</p>'+(missedEntry(e)&&e.opts?'<p>Expected · '+esc(e.opts[e.correct])+'</p>':''))+'</div>').join('')
 }
 function listing(d){
  return '<div class="spread">'+title('Records')+'<a class="button" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a>'+'</div><form class="row" id="search"><input aria-label="Find a record" name="query" placeholder="Search records" value="'+esc(search)+'"><button class="primary">Search</button><button type="button" data-reset>'+(search?'Clear':'Refresh')+'</button></form>'+(d.length?'<div class="ledger"><div class="line labels"><span>Name</span><span>ISB officer</span><span>Submitted</span><span>Result</span></div>'+d.slice(0,20).map(r=>{
@@ -108,29 +108,55 @@ function listing(d){
  return '<a class="line" href="#record/'+esc(r.id)+'"><span><b>'+shown(r.person)+'</b><small>'+esc(r.branch)+' · '+esc(r.ref)+'</small></span><span>'+shown(r.officer)+'</span><span>'+time(r.ts)+'</span><span>'+resultLabel(r,missed)+'</span><i>›</i></a>'
  }).join('')+'</div>':'<div class="card">'+(search?'No matching records.':'No records yet.')+'</div>')+'<div class="row">'+(offset?'<button data-page="-20">Previous</button>':'')+(d.length>20?'<button data-page="20">Next</button>':'')+'</div>'
 }
-function editor(d,id){
+function answerField(value='',correct=false,oath=false){
+ return '<div class="answerField">'+(oath?'':'<label class="pick"><input type="radio" name="key" required '+(correct?'checked':'')+'> Correct</label>')+
+ '<textarea rows="2" aria-label="Answer text" name="choice" maxlength="180" placeholder="Answer">'+esc(value)+'</textarea>'+
+ (oath?'':'<button type="button" class="remove" data-cut>Remove</button>')+'</div>'
+}
+function editor(d,id,inline=false){
  revision=d.rev
  const subjects=[...new Set(d.bank.map(x=>x.title))]
- const heading='<div class="spread">'+title('Questions')+'<button data-op="restoreAll">Restore all defaults</button></div>'
+ const fixed=d.declaration?[{id:'oath',title:'Oath',q:d.declaration.question,opts:d.declaration.oath},...d.declaration.written.map((q,i)=>({id:'written'+i,title:'Written responses',q,opts:[]}))]:[]
+ const rows=[...d.bank,...fixed]
+ const group=(name,items)=>'<details class="qGroup"><summary>'+esc(name)+'</summary>'+items.map(x=>editor(d,String(x.id),true)).join('')+'</details>'
  if(id===undefined){
-  const create='<details><summary>+ Add question</summary><form class="card narrow" data-op="newQuestion">'+
-    '<label>Question<input name="prompt" required maxlength="500"></label>'+
-    '<label>Correct answer<input name="answer0" required maxlength="180"></label>'+
-    '<label>Other choice<input name="answer1" required maxlength="180"></label>'+
-    '<label>Subject (optional)<input name="subject" list="subjects" placeholder="General" maxlength="60"></label>'+
-    '<datalist id="subjects">'+subjects.map(t=>'<option value="'+esc(t)+'"></option>').join('')+'</datalist>'+
-    submit('Add question')+'</form></details>'
-  const list=subjects.map(t=>{
-    const group=d.bank.filter(x=>x.title===t)
-    return '<details><summary>'+esc(t)+' · '+group.length+'</summary>'+group.map((x,i)=>link('bank/'+x.id,(i+1)+'. '+x.q,'item')).join('')+'</details>'
-  }).join('')
-  return heading+'<p class="muted">'+d.bank.length+' questions · Five drawn per session</p>'+create+list
+  return '<div class="spread">'+title('Questions')+link('bank/new','Add question','button primary')+'</div>'+
+   '<datalist id="subjects">'+subjects.map(t=>'<option value="'+esc(t)+'"></option>').join('')+'</datalist>'+
+   subjects.map(t=>group(t,d.bank.filter(x=>x.title===t))).join('')+
+   (fixed.length?'<h2>Officer review</h2>'+group('Oath',fixed.slice(0,1))+group('Written responses',fixed.slice(1)):'')+
+   '<div class="row"><button data-op="restoreAll">Restore all defaults</button></div>'
  }
- const x=d.bank[id];if(!x)return link('bank','Choose a question')
- return link('bank','‹ All questions','under')+'<div class="card"><em>'+esc(x.title)+' / '+(d.bank.filter(y=>y.title===x.title&&y.id<=x.id).length)+'</em><h2>'+esc(x.q)+'</h2>'+x.opts.map((o,j)=>{
- const correct=d.keys[id]===j
- return '<div class="option '+(correct?'correct':'')+'"><span>'+esc(o)+'</span><div>'+(correct?'<strong class="good">✓ Correct</strong>':'<button data-op="change" data-id="'+x.id+'" data-value="'+j+'">Mark correct</button>'+(x.opts.length>2?'<button class="remove" data-op="remove" data-id="'+x.id+'" data-value="'+j+'">Remove</button>':''))+'</div></div>'
- }).join('')+(x.opts.length<8?'<form class="row" id="add" data-id="'+x.id+'"><input aria-label="New answer" required name="text" maxlength="180" placeholder="New answer">'+submit('Add answer')+'</form>':'')+'<small>To remove the correct answer, mark another one correct first. Keep at least two choices.</small><p><button data-op="restore" data-id="'+x.id+'">Restore this question</button></p></div>'
+ const fresh=id==='new',x=fresh?{title:'',q:'',opts:['','','','']}:rows.find(q=>String(q.id)===id)
+ const back=inline?'':link('bank','‹ All questions','under')
+ if(!x)return back
+ const graded=fresh||typeof x.id==='number',oath=id==='oath'
+ return back+'<form class="card questionForm" data-op="'+(fresh?'newQuestion':'editQuestion')+'" data-id="'+esc(id)+'">'+
+ (inline?'':title(fresh?'Add question':'Edit question',fresh?courseName():x.title))+
+ '<label>Question<textarea name="prompt" required maxlength="500" rows="3">'+esc(x.q)+'</textarea></label>'+
+ (graded?'<label>Subject<input name="subject" list="subjects" value="'+esc(x.title)+'" placeholder="General" maxlength="60"></label>'+(inline?'':'<datalist id="subjects">'+subjects.map(t=>'<option value="'+esc(t)+'"></option>').join('')+'</datalist>'):'')+
+ (x.opts.length?'<h3>Answers</h3>'+(graded?'<p class="muted">Choose the correct answer. Leave unused choices blank.</p>':'')+
+ '<div class="choices">'+x.opts.map((o,i)=>answerField(o,(fresh?0:d.keys[id])===i,oath)).join('')+'</div>'+
+ (graded?'<button type="button" data-more '+(x.opts.length>=8?'hidden':'')+'>+ Add answer</button>':''):'')+
+ '<div class="row">'+submit(fresh?'Add question':'Save changes')+(inline?'<span class="good" role="status"></span>':link('bank','Cancel','under'))+'</div></form>'+
+ (fresh?'':'<button data-op="restore" data-id="'+esc(id)+'">Restore this question</button>')
+}
+function questionId(id){return /^\d+$/.test(id)?Number(id):id}
+function questionData(f){
+ const choices=Array.from(f.querySelectorAll('.answerField'))
+ const data={q:f.elements.prompt.value.trim(),answers:[],rev:revision}
+ if(!data.q)throw Error('Enter the question.')
+ if(f.dataset.op==='editQuestion')data.id=questionId(f.dataset.id)
+ if(f.elements.subject)data.subject=f.elements.subject.value.trim()
+ for(const row of choices){
+  const value=row.querySelector('textarea').value.trim()
+  if(row.querySelector('input')?.checked){
+   if(!value)throw Error('Enter the correct answer.')
+   data.correct=data.answers.length
+  }
+  if(value)data.answers.push(value)
+ }
+ if(f.elements.subject&&(data.answers.length<2||data.correct===undefined))throw Error('Enter at least two answers and mark one correct.')
+ return data
 }
 const rankName=r=>r==='Reviewer'?'Viewer':r
 const rankNotes={
@@ -331,7 +357,7 @@ panel.addEventListener('toggle',e=>{
 },true)
 panel.onsubmit=e=>{
  e.preventDefault()
- const f=e.target,op=f.dataset.op||f.id,d=Object.fromEntries(new FormData(f)),b=f.querySelector('button')
+ const f=e.target,op=f.dataset.op||f.id,d=Object.fromEntries(new FormData(f)),b=f.querySelector('button:not([type=button])')
  if(b.disabled)return
  b.disabled=true;note()
  run(async()=>{try{
@@ -350,11 +376,18 @@ panel.onsubmit=e=>{
  if(name===user.name){start();return}
  history.replaceState(null,'','#access/'+result.name)
  await route();note('Username updated.');return}
- if(op==='newQuestion'){
- const answers=[d.answer0,d.answer1].map(x=>x.trim())
- if(!answers[0]||!answers[1])throw Error('Enter a correct answer and another choice.')
- await api(op,{subject:d.subject,q:d.prompt,answers:answers.filter(Boolean),correct:0,rev:revision})
- await route();note('Question added.');return}
+ if(op==='newQuestion'||op==='editQuestion'){
+ const payload=questionData(f)
+ const saved=await api(op,payload)
+ if(!f.isConnected)return
+ if(f.closest('.qGroup')&&(!f.elements.subject||payload.subject===f.elements.subject.defaultValue)){
+  revision=saved.rev
+  f.querySelector('[role=status]').textContent='Saved'
+  f.oninput=()=>{f.querySelector('[role=status]').textContent=''}
+  return
+ }
+ if(op==='newQuestion')history.replaceState(null,'','#bank/'+saved.id)
+ await route();note(op==='newQuestion'?'Question added.':'Changes saved.');return}
  if(op==='schedule'){
  const modified=Number(f.dataset.mod)
  await api('schedule',{person:d.person.trim(),due:Date.parse(d.due+'T12:00:00'),modified,create:!modified})
@@ -373,6 +406,20 @@ panel.onsubmit=e=>{
 panel.onclick=e=>{
  const el=e.target.closest('button');if(!el)return
  run(async()=>{
+ if(el.hasAttribute('data-more')||el.hasAttribute('data-cut')){
+ const f=el.form,list=f.querySelector('.choices')
+ if(el.hasAttribute('data-more')){
+ if(list.children.length>=8)return
+ list.insertAdjacentHTML('beforeend',answerField())
+ list.lastElementChild.querySelector('textarea').focus()
+ }else{
+ if(list.children.length<=2)throw Error('Keep at least two choices.')
+ const row=el.closest('.answerField')
+ if(row.querySelector('input').checked)throw Error('Choose a different correct answer first.')
+ row.remove()
+ }
+ f.querySelector('[data-more]').hidden=list.children.length>=8
+ return}
  if(el.dataset.file){
   const op=el.dataset.file
   if(!confirm({trash:'Move this report and its linked follow-up to the bin?',recoverRecord:'Recover this report?',purge:'Permanently delete this report? This cannot be undone.'}[op]))return
@@ -397,15 +444,15 @@ panel.onclick=e=>{
  await api(el.dataset.force?'force':'disable',{name})
  }
  else if(el.dataset.op){
- if(el.dataset.op==='restoreAll'&&!confirm('Remove custom questions and restore all default answers for '+courseName()+'? Saved reports and the other test will stay as they are.'))return
- if(el.dataset.op==='restore'&&!confirm('Restore the original answers and correct choice for this question?'))return
+ if(el.dataset.op==='restoreAll'&&!confirm('Remove custom questions and restore all original questions and answers for '+courseName()+'? Saved reports and the other test will stay as they are.'))return
+ if(el.dataset.op==='restore'&&!confirm('Restore the original question and its answers?'))return
  if(el.dataset.op==='remove'&&!confirm('Remove this answer from future sessions?'))return
  el.disabled=true
- try{await api(el.dataset.op,{id:+el.dataset.id,value:+el.dataset.value,rev:revision})}finally{el.disabled=false}
+ try{await api(el.dataset.op,{id:questionId(el.dataset.id),value:+el.dataset.value,rev:revision})}finally{el.disabled=false}
  } 
  else return
  await route()
- if(el.dataset.op?.startsWith('restore'))note('Default answers restored.')
+ if(el.dataset.op?.startsWith('restore'))note('Defaults restored.')
  })
 }
 $('#logout').onclick=()=>run(async()=>{try{await api('logout')}finally{forget();history.replaceState(null,'',location.pathname);location.reload()}})
