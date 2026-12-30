@@ -201,6 +201,10 @@ function pad(d){
   submit(x.person?(x.due?'Save date':'Schedule review'):'Schedule')+'</form>':'')+
   (user.rights.delete&&x.person&&x.due?'<button class="remove" data-delete="'+esc(x.person)+'" data-mod="'+x.modified+'" data-linked="'+(x.lastTest?'yes':'no')+'">'+(x.lastTest?'Unschedule':'Delete reminder')+'</button>':'')
  return '<div class="spread">'+title(courseName(),'Officer datapad')+'<a class="button primary" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a></div><div class="card"><h2>Live sessions</h2><div id="live">'+liveList(d)+'</div><small id="fresh">Refreshed '+clock(d.now)+' · Local time</small></div><div class="spread"><h2>Re-evaluations</h2><strong class="pending">'+d.reviews.filter(x=>x.due&&dayKey(x.due)<=today).length+' due</strong></div><p class="muted">Select a player to view missed questions or change the review date.</p>'+(user.rights.schedule?'<details><summary>+ Schedule a review</summary>'+form({})+'</details>':'')+d.reviews.map(x=>{
+ if(x.completed){
+  const action=x.canDismiss?'<button data-completed data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Dismiss</button>':''
+  return '<div class="card spread"><span><b>'+shown(x.person)+'</b><small>Officer · '+shown(x.officer)+'</small></span><div class="row"><strong class="good">Completed · 5/5</strong>'+action+'</div></div>'
+ }
  if(!x.due){
   const actions=form(x)+'<div class="row"><button data-later>Decide later</button>'+(x.canDismiss?'<button data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Dismiss</button>':'')+'</div>'
   return '<details><summary><span>'+shown(x.person)+'<small>Officer · '+shown(x.officer)+'</small></span><strong class="pending">Recommended</strong></summary><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+actions+'</details>'
@@ -430,8 +434,9 @@ panel.onclick=e=>{
  }
  if(el.hasAttribute('data-later')){el.closest('details').open=false;return}
  if(el.dataset.dismiss){
- if(!confirm('Dismiss this recommendation? The report stays on file.'))return
- await api('dismiss',{person:el.dataset.dismiss,modified:Number(el.dataset.mod)})}
+ if(!el.hasAttribute('data-completed')&&!confirm('Dismiss this recommendation? The report stays on file.'))return
+ el.disabled=true
+ try{await api('dismiss',{person:el.dataset.dismiss,modified:Number(el.dataset.mod)})}finally{el.disabled=false}}
  else if(el.dataset.delete){
  if(el.disabled)return
  const linked=el.dataset.linked==='yes'
