@@ -52,11 +52,25 @@ function questions(){
 async function timedFetch(url,options){
  return fetch(url,{...options,signal:AbortSignal.timeout(15000)})
 }
+// Keep passive tabs out of Live. Send a change flag, never draft answers.
+let edited=false, retryProgress=false
+panel.addEventListener('input',()=>{
+ if(s.stage==='written'||s.stage==='review')edited=true
+})
 async function track(step,pct){
- const payload={course,person:s.name,officer:s.officer,id:s.id,seq:s.seq=(s.seq||0)+1,step,pct}
+ const payload={course,person:s.name,officer:s.officer,id:s.id,seq:s.seq=(s.seq||0)+1,step,pct,edited}
+ edited=retryProgress=false
  save()
+ try{
  const r=await timedFetch('https://isb-datapad-trial.bracedgardenia16.chatgpt.site/player/progress',{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload)})
  if(!r.ok)throw Error('Could not sync progress. Check your officer and try again.')
+ }catch(error){
+  if(payload.id===s.id&&payload.seq===s.seq){
+   retryProgress=true
+   edited=edited||payload.edited
+  }
+  throw error
+ }
 }
 function reportProgress(){
  if(!['topics','written','oath','question','review'].includes(s.stage))return
@@ -67,7 +81,7 @@ function reportProgress(){
  if(s.stage==='question')return track('Question '+(i+1)+' of '+n,loyal?57+i*7:20+Math.floor(i*70/n))
  if(s.stage==='review')return track('Final review',90)
 }
-const officerLabel=name=>name.replace(/^[a-z]/,c=>c.toUpperCase())
+const playerName=name=>name.replace(/(^|\s)\p{L}/gu,part=>part.toUpperCase())
 async function officers(form,auto=false){
  const select=form.elements.officer,button=form.querySelector('.primary'),refresh=form.querySelector('#refresh')
  if(refresh.disabled||form.dataset.sending)return
@@ -82,8 +96,8 @@ async function officers(form,auto=false){
  const current=Array.from(select.options).slice(1).map(o=>o.value)
  if(!auto||JSON.stringify(current)!==JSON.stringify(names)){
   const selected=select.value
-  select.replaceChildren(new Option('Choose an officer',''),...names.map(name=>new Option(officerLabel(name),name)))
-  select.value=names.includes(selected)?selected:''
+  select.replaceChildren(new Option('Choose an officer',''),...names.map(name=>new Option(name,name)))
+  select.value=names.find(name=>name.toLowerCase()===selected.toLowerCase())||''
  }
  select.disabled=false
  button.disabled=!select.value
@@ -109,7 +123,7 @@ function render(){
  screen('Service identification','Personnel record',`<form id="person"><label>In-game name<input required name="name" maxlength="90" autocomplete="off" value="${esc(s.name)}"></label>${loyal?'<label>Rank and regiment or unit<input required name="unit" maxlength="90" value="'+esc(s.unit)+'"></label>':''}<label>Supervising ISB officer<select name="officer" autocomplete="off" required><option value="">Choose an officer</option></select></label><small class="note"></small><button type="button" id="refresh">Refresh officers</button><fieldset><legend>Branch of service</legend><div class="branches">${branches.map(b=>'<label class="choice"><input type="radio" required name="branch" value="'+b+'" '+(s.branch===b?'checked':'')+'>'+b+'</label>').join('')}</div></fieldset><div class="actions"><button class="primary">Continue</button></div></form>`)
  const form=panel.querySelector('form')
  officers(form);form.querySelector("#refresh").onclick=()=>officers(form)
- form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('.primary');if(button.disabled)return;for(const k of (loyal?['name','unit','officer','branch']:['name','officer','branch'])){const el=form.elements[k];if(!el.value.trim()){el.value='';el.reportValidity();return}s[k]=el.value.trim()}
+ form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('.primary');if(button.disabled)return;for(const k of (loyal?['name','unit','officer','branch']:['name','officer','branch'])){const el=form.elements[k];if(!el.value.trim()){el.value='';el.reportValidity();return}s[k]=k==='name'?playerName(el.value.trim()):el.value.trim()}
  form.dataset.sending='1'
  form.elements.officer.disabled=true
  button.disabled=true
@@ -156,7 +170,7 @@ function render(){
  function update(){const wait=Math.ceil((s.until-Date.now())/1000);b.disabled=wait>0||s.selected==null;b.textContent=wait>0?label+' ('+wait+'s)':label;if(wait<=0)clearInterval(timer)}
  timer=setInterval(update,200);update();return
  }
- if(s.stage==='review')return screen('Final submission','Ready to upload?', '<p>'+esc(s.name)+' · '+esc(s.branch)+'</p><p>ISB officer · '+esc(officerLabel(s.officer))+'</p><p>'+(loyal?'Six written responses and five selections':s.responses.length+' responses')+' recorded. Your supervising officer will advise you of the outcome.</p><small class="note">Your responses will be filed with ISB for officer review.</small><div class="actions">'+btn('reviewAnswers','Review answers')+btn('finish','Upload session','','primary')+'</div>',90)
+ if(s.stage==='review')return screen('Final submission','Ready to upload?', '<p>'+esc(s.name)+' · '+esc(s.branch)+'</p><p>ISB officer · '+esc(s.officer)+'</p><p>'+(loyal?'Six written responses and five selections':s.responses.length+' responses')+' recorded. Your supervising officer will advise you of the outcome.</p><small class="note">Your responses will be filed with ISB for officer review.</small><div class="actions">'+btn('reviewAnswers','Review answers')+btn('finish','Upload session','','primary')+'</div>',90)
  finish()
 }
 function reviewAnswers(){
@@ -221,7 +235,7 @@ function act(action,v){
  case 'swear':if(!s.written.length)s.writtenOrder??=shuffled(6);s.oath=v;s.index=0;return move('written')
  case 'previous':if(!s.index)return move('oath');s.index--;return move('written')
  case 'back':return move('intake')
- case 'topic':s.topics=s.topics.includes(v)?s.topics.filter(j=>j!==v):[...s.topics,v].sort();save();render();panel.querySelector('[data-v="'+v+'"]').focus({preventScroll:true});return
+ case 'topic':edited=true;s.topics=s.topics.includes(v)?s.topics.filter(j=>j!==v):[...s.topics,v].sort();save();render();panel.querySelector('[data-v="'+v+'"]').focus({preventScroll:true});return
  case 'start':{
  const b=panel.querySelector('[data-act="start"]')
  if(b.disabled)return
@@ -239,6 +253,7 @@ function act(action,v){
  return
  }
  case 'answer':
+ if(s.selected!==v)edited=true
  s.selected=v
  panel.querySelectorAll('.tile').forEach((el,j)=>{el.setAttribute('aria-pressed',String(j===v));el.querySelector('span').textContent=j===v?'●':'ABCDEFGH'[j]})
  if(Date.now()>=s.until)panel.querySelector('[data-act="confirm"]').disabled=false
@@ -260,7 +275,9 @@ dialog.onclose=()=>{if(dialog.returnValue==='clear'){if(s.name)track('Clear',0).
 if(s.stage==='question')s.selected=null
 render()
 
-setInterval(()=>{if(['topics','question','review','oath','written'].includes(s.stage))reportProgress()?.catch(()=>{})},15000)
+setInterval(()=>{
+ if(edited||retryProgress)reportProgress()?.catch(()=>{})
+},15000)
 
 
 

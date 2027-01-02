@@ -44,7 +44,11 @@ body.login input{height:48px}body.login button{min-height:48px}
 .reviewInfo .under{display:block;margin-top:10px;width:fit-content}
 .reviewInfo:empty{display:none}
 
-input[name="callsign"],input[name="next"],input[name="person"]{text-transform:capitalize}
+#create input[name="callsign"],input[name="person"]{text-transform:capitalize}
+em.verbatim,input[name="next"]{text-transform:none}
+.card .reason{margin:14px 0 0;overflow-wrap:anywhere}
+.reason b{display:block;color:#ff9a92;margin-bottom:2px}
+.recordNote{margin-top:10px}
 .groups > .card{min-width:0}
 .groups .permission{width:auto}
 .ownerPanel{border-color:#373f49;transition:border-color .2s,box-shadow .2s}

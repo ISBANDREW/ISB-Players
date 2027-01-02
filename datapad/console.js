@@ -24,13 +24,15 @@ const $=s=>document.querySelector(s),panel=$('section'),notice=$('[role=alert]')
 let course='',user,revision,seq=0,search='',offset=0
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 // Preserve the original identifier in links, form data and API calls.
-const displayName=value=>String(value??'').replace(/(^|\s)\p{L}/gu,part=>part.toUpperCase())
+const displayName=value=>String(value??'')
+const playerName=value=>displayName(value).replace(/(^|\s)\p{L}/gu,part=>part.toUpperCase())
+const sameUser=(a,b)=>a.toLowerCase()===b.toLowerCase()
 const shown=value=>esc(displayName(value))
 const time=t=>new Date(t).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short',hour12:true})
 const roles=['Reviewer','Command','Supervisor'],letters='ABCDEFGH'
 const link=(route,label,cls='button')=>'<a class="'+cls+'" href="#'+route+'">'+esc(label)+'</a>'
 const submit=t=>'<button class="primary" type="submit">'+t+'</button>'
-const title=(t,sub=courseName())=>'<div><em>'+esc(sub)+'</em><h1>'+esc(t)+'</h1></div>'
+const title=(t,sub=courseName(),verbatim=false)=>'<div><em'+(verbatim?' class="verbatim"':'')+'>'+esc(sub)+'</em><h1>'+esc(t)+'</h1></div>'
 const pass=(label='Password',field='password')=>'<label>'+label+'<input type="password" name="'+field+'" required maxlength="128" autocomplete="new-password" data-lpignore="true" data-1p-ignore></label>'
 const warning='<p class="warning">Don’t use your real password. Choose one just for ISB. You can change it later.</p>'
 const callsign='<label>Username<input data-lpignore="true" data-1p-ignore name="callsign" minlength="3" maxlength="32" required autocapitalize="none" autocomplete="off" spellcheck="false"></label>'
@@ -62,7 +64,7 @@ function start(){
  panel.innerHTML=title('Sign in','ISB console')+'<form id="login" autocomplete="on"><label>Username<input name="callsign" required minlength="3" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input type="password" name="password" required maxlength="128" autocomplete="current-password"></label><label class="permission"><input type="checkbox" name="remember">Keep me signed in for 7 days</label>'+warning+submit('Sign in')+'</form>'
  return}
  if(user.mustChange){
- panel.innerHTML=title('New password required','ISB / '+user.name)+'<p>Choose a new password before opening the console.</p><form id="renew" autocomplete="off">'+pass('New password')+pass('Repeat password','repeat')+warning+submit('Save and continue')+'</form><button data-signout>Sign out</button>'
+ panel.innerHTML=title('New password required','ISB / '+user.name,true)+'<p>Choose a new password before opening the console.</p><form id="renew" autocomplete="off">'+pass('New password')+pass('Repeat password','repeat')+warning+submit('Save and continue')+'</form><button data-signout>Sign out</button>'
  return}
  $('#who').innerHTML='<b>'+shown(user.name)+'</b><small>'+esc(rankName(user.role))+'</small>'
  $('aside').hidden=false
@@ -71,7 +73,7 @@ function start(){
  })
 }
 const courseName=()=>course==='loyalty'?'Imperial Loyalty Check':'Re-education'
-const target=()=>'https://isbandrew.github.io/ISB-Players/?'+(course==='loyalty'?'test=loyalty&':'')+'v=bin2'
+const target=()=>'https://isbandrew.github.io/ISB-Players/?'+(course==='loyalty'?'test=loyalty&':'')+'v=update1'
 function pulse(){
  if(!transferring&&user&&!user.mustChange)api('pulse').catch(()=>{})
 }
@@ -84,28 +86,45 @@ function menu(){
  nav.innerHTML=Object.entries({home:'Home',...(course?{pad:'Datapad',records:'Records',...(user.role==='Supervisor'?{bin:'Bin'}:{}),...(user.rights.edit?{bank:'Questions'}:{})}:{}),...(user.role==='Supervisor'?{access:'Accounts'}:{}),...(user.role==='Supervisor'?{history:'Activity'}:{}),password:'My account'}).map(([k,v])=>link(k,v,'tab')).join('')
 }
 function renameForm(name){
- const self=name===user.name
- return '<form class="card'+(self?' narrow':'')+'" data-op="rename" data-name="'+esc(name)+'" autocomplete="off"><h2>Change username</h2><label>New username<input required name="next" minlength="3" maxlength="32" pattern="[A-Za-z0-9._\\-]{3,32}" autocomplete="off"></label>'+
- (self?pass('Current password','current'):'')+'<p class="muted">'+(self?'Your other sessions will close.':'The officer will need to sign in again.')+' Existing reports keep the original name. Old usernames stay reserved.</p>'+submit('Save username')+'</form>'
+ const self=sameUser(name,user.name)
+ return '<form class="card'+(self?' narrow':'')+'" data-op="rename" data-name="'+esc(name)+'" autocomplete="off"><h2>Change username</h2><label>New username<input required name="next" value="'+esc(name)+'" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="3" maxlength="32" pattern="[A-Za-z0-9._\\-]{3,32}" autocomplete="off"></label>'+
+ (self?pass('Current password','current'):'')+'<p class="muted">Capitalisation is saved exactly as entered. Existing reports keep the original name.</p>'+submit('Save username')+'</form>'
 }
 function permissions(u){
  if(u.role==='Supervisor')return '<p>Supervisors have full access.</p>'
  const rights=JSON.parse(u.rights||'{}')
  return '<form data-op="rights" class="card" data-name="'+esc(u.name)+'"><h2>Custom access</h2><p class="muted">Viewers can always move existing review dates. Changing roles resets these choices.</p>'+Object.entries({schedule:'Create reviews',delete:'Unschedule reviews and delete manual reminders',edit:'View and change answer keys'}).map(([k,label])=>'<label class="permission"><input type="checkbox" name="'+k+'" '+((rights[k]??(u.role==='Command'))?'checked':'')+'>'+label+'</label>').join('')+submit('Save permissions')+'</form>'
 }
-function missedEntry(e){return e.text===undefined&&(e.miss??(e.answer!==e.correct))}
-function resultLabel(r,missed){
-  if(r.status==='FAIL'||r.status==='PASS')return '<strong class="'+(r.status==='FAIL'?'bad':'good')+'">'+r.status+'</strong>'
-  return '<strong class="'+(missed?'bad':'good')+'">'+(missed?missed+' missed':'All selections correct')+'</strong>'
+function missedEntry(e){
+ return e.text===undefined&&(e.miss??(Number.isInteger(e.answer)&&Number.isInteger(e.correct)&&e.answer!==e.correct))
+}
+function resultLabel(r){
+ const style=r.verdict==='FAIL'?'bad':r.verdict==='PASS'?'good':'pending'
+ const score=r.total?' · '+(r.total-r.missed)+'/'+r.total:''
+ return '<strong class="'+style+'">'+esc(r.verdict||'Review')+score+'</strong>'
+}
+function answerCard(e){
+ const head='<div class="card"><em>'+esc(e.title)+'</em><h3>'+esc(e.q)+'</h3>'
+ if(e.text!==undefined)return head+'<p class="statement">'+esc(e.text)+'</p></div>'
+ const missed=missedEntry(e),selected=e.selected??e.opts?.[e.answer]
+ if(selected==null||(!Number.isInteger(e.correct)&&e.miss==null))return head+'<p class="muted">Answer unavailable</p></div>'
+ const expected=missed?e.opts?.[e.correct]:null
+ return head+'<p class="'+(missed?'bad':'good')+'">'+(missed?'✕ ':'✓ ')+esc(selected)+'</p>'+
+  (expected!=null?'<p>Expected · '+esc(expected)+'</p>':'')+'</div>'
 }
 function record(r){
- const entries=JSON.parse(r.entries),miss=entries.filter(missedEntry).length
- return '<div class="spread">'+link('records','‹ All records','under')+(['Supervisor','Command'].includes(user.role)?'<button class="remove" data-file="trash" data-id="'+esc(r.id)+'">Move to bin</button>':'')+'</div>'+'<div class="card">'+title(displayName(r.person),r.branch+' / '+r.ref)+'<p>ISB officer · '+shown(r.officer)+'<small>'+time(r.ts)+'</small></p>'+resultLabel(r,miss)+(r.status==='PASS'||r.status==='FAIL'?'<small>Imported loyalty record</small>':course==='loyalty'?'<small>Written responses require officer review.</small>':'')+'</div>'+entries.sort((a,b)=>Number(missedEntry(b))-Number(missedEntry(a))).map(e=>'<div class="card"><em>'+esc(e.title)+'</em><h3>'+esc(e.q)+'</h3>'+(e.text!==undefined?'<p class="statement">'+esc(e.text)+'</p>':'<p class="'+(missedEntry(e)?'bad':'good')+'">'+(missedEntry(e)?'✕ ':'✓ ')+esc(e.selected??e.opts[e.answer])+'</p>'+(missedEntry(e)&&e.opts?'<p>Expected · '+esc(e.opts[e.correct])+'</p>':''))+'</div>').join('')
+ const entries=JSON.parse(r.entries)
+ const back='<div class="spread">'+link('records','‹ All records','under')+(['Supervisor','Command'].includes(user.role)?'<button class="remove" data-file="trash" data-id="'+esc(r.id)+'">Move to bin</button>':'')+'</div>'
+ const reason=r.reason?'<p class="reason"><b>Reason for failure</b> '+esc(r.reason)+'</p>':''
+ const note=['PASS','FAIL'].includes(r.status)?'Imported loyalty record':course==='loyalty'?'Written responses require officer review.':''
+ return back+'<div class="card">'+title(playerName(r.person),r.branch+' / '+r.ref)+
+  '<p>ISB officer · '+shown(r.officer)+'<small>'+time(r.ts)+'</small></p>'+resultLabel(r)+reason+
+  (note?'<small class="recordNote">'+note+'</small>':'')+'</div>'+
+  entries.sort((a,b)=>Number(missedEntry(b))-Number(missedEntry(a))).map(answerCard).join('')
 }
 function listing(d){
  return '<div class="spread">'+title('Records')+'<a class="button" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a>'+'</div><form class="row" id="search"><input aria-label="Find a record" name="query" placeholder="Search records" value="'+esc(search)+'"><button class="primary">Search</button><button type="button" data-reset>'+(search?'Clear':'Refresh')+'</button></form>'+(d.length?'<div class="ledger"><div class="line labels"><span>Name</span><span>ISB officer</span><span>Submitted</span><span>Result</span></div>'+d.slice(0,20).map(r=>{
- const missed=r.missed??JSON.parse(r.entries).filter(missedEntry).length
- return '<a class="line" href="#record/'+esc(r.id)+'"><span><b>'+shown(r.person)+'</b><small>'+esc(r.branch)+' · '+esc(r.ref)+'</small></span><span>'+shown(r.officer)+'</span><span>'+time(r.ts)+'</span><span>'+resultLabel(r,missed)+'</span><i>›</i></a>'
+ return '<a class="line" href="#record/'+esc(r.id)+'"><span><b>'+esc(playerName(r.person))+'</b><small>'+esc(r.branch)+' · '+esc(r.ref)+'</small></span><span>'+shown(r.officer)+'</span><span>'+time(r.ts)+'</span><span>'+resultLabel(r)+'</span><i>›</i></a>'
  }).join('')+'</div>':'<div class="card">'+(search?'No matching records.':'No records yet.')+'</div>')+'<div class="row">'+(offset?'<button data-page="-20">Previous</button>':'')+(d.length>20?'<button data-page="20">Next</button>':'')+'</div>'
 }
 function answerField(value='',correct=false){
@@ -174,23 +193,23 @@ function access(d,id){
  const back=link('access','‹ Accounts','under')
  if(id==='new-account!')return back+'<form class="card narrow" id="create" autocomplete="off">'+title('New account','Accounts')+callsign+roleSelect('Reviewer')+pass('Temporary password')+'<p class="muted">The officer will choose their own password on first sign-in.</p>'+warning+submit('Create account')+'</form>'
  if(id){
- const u=d.users.find(x=>x.name===id)
+ const u=d.users.find(x=>sameUser(x.name,id))
  if(!u)return back
  const name=esc(u.name)
  const head=back+'<div class="spread">'+title(displayName(u.name),'Accounts / '+rankName(u.role))+badge(u)+'</div><p class="muted">Last sign-in · '+(u.lastLogin?time(u.lastLogin):'No sign-in yet')+'</p>'
- if(u.name===user.name||u.root)return head+'<div class="card">'+(u.name===user.name?link('password','Manage my account'):'Owner account · Protected')+'</div>'
+ if(sameUser(u.name,user.name)||u.root)return head+'<div class="card">'+(sameUser(u.name,user.name)?link('password','Manage my account'):'Owner account · Protected')+'</div>'
  const issue='<form data-op="account" data-name="'+name+'" data-rank="'+u.role+'" autocomplete="off">'+pass('Temporary password')+'<p class="muted">The officer must replace it at their next sign-in.</p>'+warning+submit(u.active?'Set temporary password':'Restore account')+'</form>'
  if(!u.active)return head+'<div class="card narrow"><h2>Restore access</h2>'+issue+'</div>'
  const transfer=user.root&&!u.pending?'<details class="ownerPanel"><summary>Transfer ownership</summary><form data-op="transfer" data-name="'+name+'" autocomplete="off"><p>Make '+shown(u.name)+' the owner. Other officers won’t be able to change or remove this account.</p>'+pass('Your current datapad password')+'<button class="primary" disabled>Transfer ownership</button></form></details>':''
  return head+'<div class="groups"><form class="card" data-op="role" data-name="'+name+'"><h2>Permissions</h2>'+roleSelect(u.role)+submit('Save role')+'</form><div class="card"><h2>Password</h2><p class="muted">'+(u.pending?'This officer needs a new password before they can use the console.':'Sign this officer out and ask them to change their password at the next login.')+'</p>'+(u.pending?'':'<button data-force="'+name+'">Require password change</button>')+'</div>'+renameForm(u.name)+permissions(u)+'</div><details><summary>Forgotten password</summary>'+issue+'</details>'+transfer+'<div class="card danger"><h2>Disband account</h2><p class="muted">Ends all sessions and removes access. Existing records and activity stay on file.</p><button class="remove" data-disable="'+name+'">Disband account</button></div>'
  }
- return '<div class="spread">'+title('Accounts','Supervisor')+link('access/new-account!','+ New account','button primary')+'</div><p class="muted">Select an officer to manage access. All officers can read records and reschedule reviews.</p><div class="ledger"><div class="line labels"><span>Username</span><span>Role</span><span>Last sign-in</span><span>Status</span></div>'+d.users.map(u=>'<a class="line" href="#access/'+esc(u.name)+'"><span><b>'+shown(u.name)+'</b><small>'+(u.root?'Owner':u.name===user.name?'You':'')+'</small></span><span>'+rankName(u.role)+'</span><span>'+(u.lastLogin?time(u.lastLogin):'Never')+'</span><span>'+badge(u)+'</span><i>›</i></a>').join('')+'</div>'
+ return '<div class="spread">'+title('Accounts','Supervisor')+link('access/new-account!','+ New account','button primary')+'</div><p class="muted">Select an officer to manage access. All officers can read records and reschedule reviews.</p><div class="ledger"><div class="line labels"><span>Username</span><span>Role</span><span>Last sign-in</span><span>Status</span></div>'+d.users.map(u=>'<a class="line" href="#access/'+esc(u.name)+'"><span><b>'+shown(u.name)+'</b><small>'+(u.root?'Owner':sameUser(u.name,user.name)?'You':'')+'</small></span><span>'+rankName(u.role)+'</span><span>'+(u.lastLogin?time(u.lastLogin):'Never')+'</span><span>'+badge(u)+'</span><i>›</i></a>').join('')+'</div>'
 }
 const dayKey=t=>{const d=new Date(t);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 const clock=t=>new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true})
 const pretty=t=>new Date(t).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})
 function liveList(data){
- return data.sessions.map(x=>'<div class="session"><div><b>'+shown(x.person)+'</b><small>'+shown(x.officer)+' · '+(data.now-x.ts>90000&&x.pct<100?'Inactive · ':'')+esc(x.step)+' · '+clock(x.ts)+'</small></div><progress max="100" value="'+x.pct+'"></progress><strong>'+x.pct+'%</strong></div>').join('')||'<p class="muted">Waiting for a player to confirm their name and officer.</p>'
+ return data.sessions.map(x=>'<div class="session"><div><b>'+esc(playerName(x.person))+'</b><small>'+shown(x.officer)+' · '+(data.now-x.ts>90000&&x.pct<100?'Inactive · ':'')+esc(x.step)+' · '+clock(x.ts)+'</small></div><progress max="100" value="'+x.pct+'"></progress><strong>'+x.pct+'%</strong></div>').join('')||'<p class="muted">Waiting for a player to confirm their name and officer.</p>'
 }
 function pad(d){
  const today=dayKey(d.now)
@@ -203,14 +222,14 @@ function pad(d){
  return '<div class="spread">'+title(courseName(),'Officer datapad')+'<a class="button primary" target="_blank" rel="noopener" href="'+target()+'">Start test ↗</a></div><div class="card"><h2>Live sessions</h2><div id="live">'+liveList(d)+'</div><small id="fresh">Refreshed '+clock(d.now)+' · Local time</small></div><div class="spread"><h2>Re-evaluations</h2><strong class="pending">'+d.reviews.filter(x=>x.due&&dayKey(x.due)<=today).length+' due</strong></div><p class="muted">Select a player to view missed questions or change the review date.</p>'+(user.rights.schedule?'<details><summary>+ Schedule a review</summary>'+form({})+'</details>':'')+d.reviews.map(x=>{
  if(x.completed){
   const action=x.canDismiss?'<button data-completed data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Dismiss</button>':''
-  return '<div class="card spread"><span><b>'+shown(x.person)+'</b><small>Officer · '+shown(x.officer)+'</small></span><div class="row"><strong class="good">Completed · 5/5</strong>'+action+'</div></div>'
+  return '<div class="card spread"><span><b>'+esc(playerName(x.person))+'</b><small>Officer · '+shown(x.officer)+'</small></span><div class="row"><strong class="good">Completed · 5/5</strong>'+action+'</div></div>'
  }
  if(!x.due){
   const actions=form(x)+'<div class="row"><button data-later>Decide later</button>'+(x.canDismiss?'<button data-dismiss="'+esc(x.person)+'" data-mod="'+x.modified+'">Dismiss</button>':'')+'</div>'
-  return '<details><summary><span>'+shown(x.person)+'<small>Officer · '+shown(x.officer)+'</small></span><strong class="pending">Recommended</strong></summary><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+actions+'</details>'
+  return '<details><summary><span>'+esc(playerName(x.person))+'<small>Officer · '+shown(x.officer)+'</small></span><strong class="pending">Recommended</strong></summary><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+actions+'</details>'
  }
  const due=dayKey(x.due),status=due<today?'Overdue':due===today?'Due today':due<=dayKey(d.now+7*86400000)?'Due soon':'Scheduled'
- return '<details><summary><span>'+shown(x.person)+'<small>'+pretty(x.due)+'</small></span><strong class="'+(due<=today?'bad':status==='Due soon'?'pending':'good')+'">'+status+'</strong></summary><small>Last submission · '+(x.lastTest?time(x.lastTest):'Manually scheduled')+'</small><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+form(x)+'</details>'
+ return '<details><summary><span>'+esc(playerName(x.person))+'<small>'+pretty(x.due)+'</small></span><strong class="'+(due<=today?'bad':status==='Due soon'?'pending':'good')+'">'+status+'</strong></summary><small>Last submission · '+(x.lastTest?time(x.lastTest):'Manually scheduled')+'</small><div class="reviewInfo" data-details="'+esc(x.person)+'"></div>'+form(x)+'</details>'
  }).join('')
 }
 panel.addEventListener('toggle',async e=>{
@@ -261,14 +280,14 @@ async function route(){
  else if(tab==='pad'){const d=await api('pad');padStamp=JSON.stringify([dayKey(d.now),d.reviews]);html=pad(d)}
  else if(tab==='bin'&&course&&user.role==='Supervisor'){
   const files=await api('bin')
-  html=title('Bin')+(files.length?files.map(r=>'<div class="card"><h3>'+shown(r.person)+' · '+esc(r.ref)+'</h3><small>Moved by '+shown(r.actor)+' · '+time(r.ts)+'</small><div class="row">'+[['recoverRecord','Recover'],['purge','Delete permanently']].map(([op,label])=>'<button class="'+(op==='purge'?'remove':'primary')+'" data-file="'+op+'" data-id="'+esc(r.id)+'" data-ts="'+r.ts+'">'+label+'</button>').join('')+'</div></div>').join(''):'<p class="muted">The bin is empty.</p>')
+  html=title('Bin')+(files.length?files.map(r=>'<div class="card"><h3>'+esc(playerName(r.person))+' · '+esc(r.ref)+'</h3><small>Moved by '+shown(r.actor)+' · '+time(r.ts)+'</small><div class="row">'+[['recoverRecord','Recover'],['purge','Delete permanently']].map(([op,label])=>'<button class="'+(op==='purge'?'remove':'primary')+'" data-file="'+op+'" data-id="'+esc(r.id)+'" data-ts="'+r.ts+'">'+label+'</button>').join('')+'</div></div>').join(''):'<p class="muted">The bin is empty.</p>')
  }
  else if(tab==='records')html=listing(await api('records',{search,offset}))
  else if(tab==='record')html=record(await api('record',{id}))
  else if(tab==='bank')html=editor(await api('bank'),id)
  else if(tab==='access')html=access(await api('admin'),id)
  else if(tab==='history'&&user.role==='Supervisor')html=title('Activity')+(await api('history')).map(e=>'<div class="item"><span>'+esc(e.event)+'<small>'+shown(e.actor)+' · '+time(e.ts)+'</small></span></div>').join('')
- else if(tab==='password')html=title('My account',displayName(user.name))+renameForm(user.name)+'<form class="card" id="password" autocomplete="off"><h2>Change password</h2>'+pass('Current console password','current')+pass('New console password')+warning+submit('Change password')+'</form>'
+ else if(tab==='password')html=title('My account',user.name,true)+renameForm(user.name)+'<form class="card" id="password" autocomplete="off"><h2>Change password</h2>'+pass('Current console password','current')+pass('New console password')+warning+submit('Change password')+'</form>'
  else html=link('records','Open records')
  if(ticket===seq){panel.innerHTML=html;window.scrollTo(0,0)}
 }
@@ -375,9 +394,11 @@ panel.onsubmit=e=>{
  return}
  if(op==='rename'){
  const name=f.dataset.name
- if(!confirm('Change '+displayName(name)+' to '+displayName(d.next.trim().toLowerCase())+'? The old username will stay reserved.'))return
- const result=await api('rename',{name,next:d.next,current:d.current})
- if(name===user.name){start();return}
+ const next=d.next.trim()
+ if(next===name)throw Error('That username is unchanged. Change the spelling or capitalisation.')
+ if(!confirm('Change '+name+' to '+next+'?'+(sameUser(name,next)?'':' The old username will stay reserved. '+(sameUser(name,user.name)?'Your other sessions will close.':'The officer will need to sign in again.'))))return
+ const result=await api('rename',{name,next,current:d.current})
+ if(sameUser(name,user.name)){start();return}
  history.replaceState(null,'','#access/'+result.name)
  await route();note('Username updated.');return}
  if(op==='newQuestion'||op==='editQuestion'){
